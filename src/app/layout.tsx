@@ -31,7 +31,7 @@ export const metadata: Metadata = {
   ],
   authors: [{ name: "BinS Hub" }],
   icons: {
-    icon: "https://binshub.com/wp-content/uploads/2020/06/favicon.png",
+    icon: "/favicon.png",
   },
   openGraph: {
     title: "BinS AI – Intelligent Agent Solutions",
@@ -52,6 +52,7 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body
         className={`${inter.variable} ${spaceGrotesk.variable} antialiased`}
+        suppressHydrationWarning
       >
         {children}
         <Toaster />
