@@ -1,0 +1,202 @@
+    30→
+    31→function StaggerContainer({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+    32→  const ref = useRef(null);
+    33→  const isInView = useInView(ref, { once: true, margin: "-40px" });
+    34→  return (
+    35→    <motion.div ref={ref} initial="hidden" animate={isInView ? "visible" : "hidden"} variants={{ visible: { transition: { staggerChildren: 0.08 } }, hidden: {} }} className={className}>{children}</motion.div>
+    36→  );
+    37→}
+    38→
+    39→function StaggerItem({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+    40→  return (
+    41→    <motion.div variants={{ hidden: { opacity: 0, y: 35 }, visible: { opacity: 1, y: 0, transition: { duration: 0.7, ease: [0.22, 1, 0.36, 1] } } }} className={className}>{children}</motion.div>
+    42→  );
+    43→}
+    44→
+    45→function CountUp({ target, suffix = "" }: { target: number; suffix?: string }) {
+    46→  const [count, setCount] = useState(0);
+    47→  const ref = useRef(null);
+    48→  const isInView = useInView(ref, { once: true });
+    49→  useEffect(() => {
+    50→    if (!isInView) return;
+    51→    let start = 0;
+    52→    const step = target / 120;
+    53→    const timer = setInterval(() => { start += step; if (start >= target) { setCount(target); clearInterval(timer); } else setCount(Math.floor(start)); }, 16);
+    54→    return () => clearInterval(timer);
+    55→  }, [isInView, target]);
+    56→  return <span ref={ref}>{count}{suffix}</span>;
+    57→}
+    58→
+    59→/* ═══════════ DATA ═══════════ */
+    60→
+    61→const stats = [
+    62→  { value: 23, suffix: "+", label: "Years of Innovation" },
+    63→  { value: 80, suffix: "+", label: "Organizations Served" },
+    64→  { value: 15, suffix: "+", label: "Industries Transformed" },
+    65→  { value: 50, suffix: "+", label: "AI Agents Built" },
+    66→  { value: 100, suffix: "+", label: "Products Shipped" },
+    67→];
+    68→
+    69→const services = [
+    70→  { icon: Brain, title: "AI Strategy & Consulting", desc: "We find where AI creates value, with a clear roadmap, governance, and ROI you can defend. Our team analyzes your current operations and identifies the highest-impact automation opportunities tailored to your industry.", img: "/images/hero-bg.png" },
+    71→  { icon: Bot, title: "AI Agents & Automation", desc: "Intelligent agents and workflows that erase manual work and unlock speed. We design autonomous AI agents that handle complex business processes, from customer support to data analysis, operating 24/7 with precision.", img: "/images/card-manufacturing.jpg" },
+    72→  { icon: MessageSquare, title: "Conversational AI & NLP", desc: "Solutions for chat, search, content, and language understanding at scale. Our conversational AI systems understand context, sentiment, and intent to deliver human-like interactions across all channels.", img: "/images/card-chatbot.jpg" },
+    73→  { icon: BarChart3, title: "Data & Predictive Intelligence", desc: "Data pipelines and forecasting systems that turn signals into decisions. We build end-to-end data infrastructure that feeds your AI agents with clean, real-time information for smarter business outcomes.", img: "/images/card-healthcare.jpg" },
+    74→  { icon: Code2, title: "AI Product Development", desc: "We design and ship intelligent products end to end: web, mobile, and cloud, built to scale. From concept to production, our AI-native development process ensures your product is future-ready.", img: "/images/card-education.jpg" },
+    75→  { icon: Users, title: "Dedicated Teams & Augmentation", desc: "Embed vetted, AI-fluent engineers, and trained AI agents, straight into your team. We provide the talent and intelligence infrastructure your organization needs to accelerate its AI transformation.", img: "/images/card-ecommerce.jpg" },
+    76→];
+    77→
+    78→interface Agent {
+    79→  name: string;
+    80→  shortDesc: string;
+    81→  fullDesc: string;
+    82→  features: string[];
+    83→  tech: string[];
+    84→}
+    85→
+    86→interface AgentCategory {
+    87→  icon: React.ComponentType<{ className?: string }>;
+    88→  title: string;
+    89→  tag: string;
+    90→  desc: string;
+    91→  agents: Agent[];
+    92→  gradient: string;
+    93→  img: string;
+    94→}
+    95→
+    96→const agentCategories: AgentCategory[] = [
+    97→  {
+    98→    icon: GraduationCap, title: "Education AI Agents", tag: "Education", img: "/images/card-education.jpg",
+    99→    desc: "AI-powered learning assistants, automated grading systems, student helpdesk bots, and intelligent tutoring agents that transform the educational experience for institutions and students alike.",
+   100→    gradient: "from-[#a0c000] to-[#7a9a00]",
+   101→    agents: [
+   102→      { name: "AI Student Helpdesk Agent", shortDesc: "24/7 automated student query resolution with contextual understanding", fullDesc: "An intelligent helpdesk agent that leverages NLP and knowledge base integration to provide instant, accurate responses to student inquiries. It handles FAQs, course information, admission queries, and technical support tickets with human-like conversation. The agent learns from every interaction to continuously improve response quality and can seamlessly escalate complex issues to human staff when needed.", features: ["Multi-language support", "Integration with LMS platforms", "Sentiment-aware routing", "Automatic ticket creation"], tech: ["OpenAI GPT", "n8n Workflows", "Knowledge Base RAG"] },
+   103→      { name: "Automated Assignment Grading", shortDesc: "AI-powered assessment evaluation with detailed feedback generation", fullDesc: "This agent automates the grading process for essays, short answers, and coding assignments using advanced language models. It provides consistent, unbiased evaluation with detailed constructive feedback for each student. The system supports custom rubrics, plagiarism detection, and generates analytics dashboards showing class-wide performance trends and individual student progress over time.", features: ["Custom rubric support", "Plagiarism detection", "Feedback generation", "Grade analytics dashboard"], tech: ["GPT-4 Evaluation", "Similarity Detection", "Google Sheets API"] },
+   104→      { name: "Intelligent Tutoring System", shortDesc: "Personalized learning paths adapted to individual student needs", fullDesc: "An adaptive tutoring agent that creates personalized learning experiences by analyzing student performance data, learning style preferences, and knowledge gaps. It generates customized study plans, practice questions, and explanatory content tailored to each student's pace and comprehension level, resulting in significantly improved learning outcomes.", features: ["Adaptive learning paths", "Knowledge gap analysis", "Progress tracking", "Multi-format content"], tech: ["Adaptive Algorithms", "Content Generation", "Analytics Engine"] },
+   105→      { name: "Course Recommendation Engine", shortDesc: "Data-driven course suggestions based on career goals and skill gaps", fullDesc: "A sophisticated recommendation agent that analyzes student academic history, career aspirations, industry trends, and skill gap assessments to suggest optimal course selections. It uses collaborative filtering and content-based algorithms to match students with courses that maximize their career readiness and employability in target industries.", features: ["Career path mapping", "Skill gap analysis", "Industry trend integration", "Peer comparison"], tech: ["Recommendation Engine", "Data Pipeline", "Predictive Analytics"] },
+   106→      { name: "Student Performance Analytics", shortDesc: "Comprehensive dashboards predicting at-risk students and outcomes", fullDesc: "An analytics agent that aggregates data from LMS, attendance systems, and assessment platforms to generate comprehensive student performance dashboards. It uses predictive modeling to identify at-risk students before they fall behind, enabling early intervention. The system provides educators with actionable insights and automated alerts to improve retention rates.", features: ["Predictive risk scoring", "Automated early alerts", "Custom dashboards", "Trend analysis"], tech: ["Machine Learning", "Data Aggregation", "Visualization"] },
+   107→      { name: "AI-Powered LMS Assistant", shortDesc: "Smart content management and automated administrative workflows", fullDesc: "An intelligent assistant that integrates with existing Learning Management Systems to automate content organization, enrollment management, and administrative workflows. It can auto-categorize learning materials, generate course summaries, manage discussion forums, and provide instructors with insights into engagement patterns and content effectiveness.", features: ["Auto-content categorization", "Enrollment automation", "Discussion moderation", "Engagement insights"], tech: ["LMS Integration", "Content Analysis", "Workflow Automation"] },
+   108→    ],
+   109→  },
+   110→  {
+   111→    icon: Factory, title: "Manufacturing AI Agents", tag: "Manufacturing", img: "/images/card-manufacturing.jpg",
+   112→    desc: "Predictive maintenance agents, quality control automation, supply chain optimization, and production monitoring systems that drive efficiency and reduce downtime across manufacturing operations.",
+   113→    gradient: "from-[#7a9a00] to-[#a0c000]",
+   114→    agents: [
+   115→      { name: "Predictive Maintenance Agent", shortDesc: "Equipment failure prediction using sensor data and ML models", fullDesc: "This agent continuously monitors equipment sensor data (vibration, temperature, pressure) and uses machine learning models to predict potential failures before they occur. It schedules maintenance proactively, reducing unplanned downtime by up to 40% and extending equipment lifespan. The system integrates with CMMS platforms to auto-generate work orders and optimize maintenance crew scheduling.", features: ["Real-time sensor monitoring", "Failure probability scoring", "Auto work-order generation", "Crew scheduling"], tech: ["IoT Sensors", "ML Predictive Models", "CMMS Integration"] },
+   116→      { name: "Quality Inspection Automation", shortDesc: "Computer vision-powered defect detection on production lines", fullDesc: "An AI-powered quality inspection agent that uses computer vision to detect defects, measure dimensions, and verify product specifications in real-time on production lines. It achieves higher accuracy than manual inspection while processing thousands of units per hour, dramatically reducing quality escape rates and associated costs.", features: ["Real-time defect detection", "Dimensional verification", "Statistical process control", "Defect classification"], tech: ["Computer Vision", "Edge Computing", "SPC Analysis"] },
+   117→      { name: "Supply Chain Optimizer", shortDesc: "Demand forecasting and inventory optimization across the supply chain", fullDesc: "A comprehensive supply chain agent that analyzes historical data, market trends, and external factors to generate accurate demand forecasts. It optimizes inventory levels across multiple warehouses, reduces carrying costs, and prevents stockouts. The agent automatically adjusts reorder points and quantities based on real-time supply chain conditions.", features: ["Multi-warehouse optimization", "Demand forecasting", "Supplier risk assessment", "Cost reduction analytics"], tech: ["Time Series Forecasting", "Optimization Algorithms", "ERP Integration"] },
+   118→      { name: "Production Monitoring Agent", shortDesc: "Real-time OEE tracking and bottleneck identification", fullDesc: "This agent provides real-time visibility into production operations by tracking Overall Equipment Effectiveness (OEE), cycle times, and throughput rates. It identifies bottlenecks, predicts production shortfalls, and suggests optimal scheduling adjustments. Automated alerts notify managers of deviations from production targets.", features: ["OEE real-time tracking", "Bottleneck detection", "Production scheduling", "Automated alerts"], tech: ["Real-time Analytics", "Production Planning", "IoT Integration"] },
+   119→      { name: "Inventory Forecasting System", shortDesc: "AI-driven inventory level prediction and reorder optimization", fullDesc: "An intelligent forecasting system that uses advanced time-series models and machine learning to predict optimal inventory levels. It considers seasonality, supplier lead times, demand variability, and holding costs to minimize total inventory cost while maintaining target service levels across all SKUs.", features: ["Seasonal adjustment", "Lead time analysis", "Safety stock optimization", "SKU-level forecasting"], tech: ["Time Series ML", "Cost Optimization", "Inventory Analytics"] },
+   120→      { name: "Safety Compliance Monitor", shortDesc: "Automated workplace safety observation and regulatory compliance", fullDesc: "An AI agent that monitors workplace safety through camera feeds and sensor data, detecting safety violations in real-time. It tracks compliance with OSHA regulations, generates incident reports, and maintains audit-ready documentation. The system provides predictive safety analytics to prevent incidents before they occur.", features: ["Real-time violation detection", "OSHA compliance tracking", "Incident report generation", "Predictive safety analytics"], tech: ["Computer Vision", "Compliance Engine", "Document Generation"] },
+   121→    ],
+   122→  },
+   123→  {
+   124→    icon: Stethoscope, title: "AI Healthcare", tag: "Healthcare", img: "/images/card-healthcare.jpg",
+   125→    desc: "Virtual healthcare assistants, patient triage systems, medical document analysis, and appointment scheduling agents that improve patient care while reducing administrative burden.",
+   126→    agents: [
+   127→      { name: "Patient Triage Agent", shortDesc: "Symptom assessment and care urgency prioritization", fullDesc: "An intelligent triage agent that collects patient symptoms through conversational interface, assesses urgency levels, and recommends appropriate care pathways. It reduces emergency department wait times by directing patients to the right level of care and provides preliminary guidance while they wait for professional consultation.", features: ["Conversational symptom collection", "Urgency scoring", "Care pathway routing", "Wait time reduction"], tech: ["NLP Triage Engine", "Medical Knowledge Base", "EHR Integration"] },
+   128→      { name: "Medical Document Analyzer", shortDesc: "Automated extraction of structured data from medical records", fullDesc: "This agent processes medical documents including clinical notes, lab results, and imaging reports to extract structured data for clinical decision support. It identifies key findings, flags abnormalities, and summarizes patient histories to assist physicians in making faster, more informed treatment decisions.", features: ["Clinical NLP extraction", "Abnormality flagging", "Patient history summary", "Decision support"], tech: ["Medical NLP", "Document AI", "EHR Integration"] },
+   129→      { name: "Appointment Scheduling Bot", shortDesc: "Smart scheduling that optimizes provider utilization and patient access", fullDesc: "An intelligent scheduling agent that manages appointments across multiple providers and locations. It optimizes schedules based on provider availability, patient preferences, appointment types, and predicted no-show rates. The system handles rescheduling, cancellations, and waitlist management automatically.", features: ["Multi-provider optimization", "No-show prediction", "Automated reminders", "Waitlist management"], tech: ["Scheduling Algorithm", "Prediction Model", "Calendar Integration"] },
+   130→      { name: "Healthcare Data Pipeline", shortDesc: "Automated ETL and data quality management for healthcare systems", fullDesc: "A robust data pipeline agent that automates the extraction, transformation, and loading of healthcare data from disparate sources. It ensures data quality, handles HIPAA compliance requirements, and delivers clean, validated data to analytics and reporting systems in real-time.", features: ["HIPAA-compliant processing", "Data quality validation", "Real-time ETL", "Audit trail"], tech: ["ETL Workflows", "Data Validation", "Compliance Engine"] },
+   131→      { name: "Telemedicine Assistant", shortDesc: "Pre-visit preparation and post-consultation follow-up automation", fullDesc: "An AI assistant that enhances telemedicine encounters by collecting patient information before visits, generating preliminary assessments, and automating post-consultation follow-ups. It ensures patients are prepared with the right information and that care plans are executed after the virtual visit.", features: ["Pre-visit data collection", "Post-visit follow-up", "Care plan adherence", "Patient engagement"], tech: ["Conversational AI", "Care Plan Engine", "Notification System"] },
+   132→      { name: "Prescription Verification Agent", shortDesc: "Automated drug interaction checking and prescription validation", fullDesc: "This agent verifies prescriptions by checking drug-drug interactions, dosage appropriateness, and patient allergy history. It cross-references against clinical guidelines and alerts pharmacists and physicians to potential issues before medications are dispensed, significantly reducing medication errors.", features: ["Drug interaction checking", "Dosage validation", "Allergy cross-reference", "Clinical guideline compliance"], tech: ["Drug Database", "Clinical Rules Engine", "Alert System"] },
+   133→    ],
+   134→  },
+   135→  {
+   136→    icon: MessageSquare, title: "Conversational Chatbots", tag: "Chatbots", img: "/images/card-chatbot.jpg",
+   137→    desc: "GPT-powered conversational agents for customer support, sales assistance, internal knowledge bases, and multi-channel communication.",
+   138→    agents: [
+   139→      { name: "Customer Support Chatbot", shortDesc: "Tier-1 support automation with intelligent escalation", fullDesc: "A conversational AI agent that handles the majority of Tier-1 customer support inquiries without human intervention. It understands customer intent, retrieves relevant knowledge base articles, processes returns and exchanges, and seamlessly escalates complex issues to human agents with full conversation context preserved." },
+   140→      { name: "Sales Qualification Agent", shortDesc: "Lead scoring and automated prospect engagement", fullDesc: "An AI agent that engages website visitors in natural conversation, qualifies leads based on predefined criteria, and routes high-value prospects to sales teams. It asks intelligent follow-up questions, provides relevant product information, and maintains engagement through personalized communication sequences." },
+   141→      { name: "Internal Knowledge Base Bot", shortDesc: "Enterprise search with contextual answer generation", fullDesc: "An intelligent search agent that provides instant answers from internal company knowledge bases, wikis, and document repositories. It understands context, cites sources, and delivers precise answers to employee questions, reducing time spent searching for information by up to 70%." },
+   142→      { name: "Multi-Channel Support Agent", shortDesc: "Unified AI support across web, email, chat, and social", fullDesc: "A unified support agent that maintains consistent, high-quality conversations across all customer communication channels including web chat, email, social media DMs, and SMS. It provides context-aware responses regardless of the channel and smoothly transfers context between channels." },
+   143→      { name: "Lead Generation Chatbot", shortDesc: "Interactive qualification and nurturing of website visitors", fullDesc: "A proactive engagement agent that initiates conversations with website visitors, qualifies them through intelligent questioning, captures contact information, and nurtures leads through personalized follow-up sequences. It integrates with CRM systems to ensure no opportunity is lost." },
+   144→      { name: "FAQ Automation Agent", shortDesc: "Self-service resolution of repetitive customer questions", fullDesc: "An automated FAQ agent that handles the high volume of repetitive customer questions, providing instant, accurate responses 24/7. It continuously learns from new questions and feedback to expand its knowledge base, reducing support ticket volume by 40-60%." },
+   145→    ],
+   146→  },
+   147→  {
+   148→    icon: Scale, title: "Law & Legal Tech", tag: "Legal", img: "/images/card-legal.jpg",
+   149→    desc: "Legal document analysis, contract review automation, compliance monitoring, and case management agents.",
+   150→    agents: [
+   151→      { name: "Legal Contract Analyzer", shortDesc: "AI-powered contract review with risk identification", fullDesc: "An AI agent that reviews legal contracts to identify key clauses, potential risks, and non-standard terms. It compares contracts against approved templates and legal standards, flagging deviations for attorney review. The system reduces contract review time by up to 80% while improving accuracy and consistency." },
+   152→      { name: "Compliance Monitoring Agent", shortDesc: "Continuous regulatory compliance tracking and reporting", fullDesc: "A compliance agent that continuously monitors regulatory changes across jurisdictions and maps them to organizational policies. It generates compliance reports, identifies gaps, and recommends policy updates to maintain adherence to evolving legal requirements." },
+   153→      { name: "Case Research Assistant", shortDesc: "Automated legal research and precedent analysis", fullDesc: "An AI-powered research assistant that searches case law, statutes, and legal commentary to find relevant precedents and arguments. It summarizes findings, identifies supporting and opposing authorities, and generates research memoranda for attorneys." },
+   154→      { name: "Document Drafting Agent", shortDesc: "Automated generation of legal documents from templates", fullDesc: "A drafting agent that generates legal documents from templates by extracting relevant information from case files and client inputs. It ensures consistency, checks for errors, and maintains version control across document iterations." },
+   155→      { name: "Regulatory Compliance Bot", shortDesc: "Industry-specific regulation tracking and impact assessment", fullDesc: "A specialized bot that tracks industry-specific regulations, assesses their impact on business operations, and generates compliance checklists. It provides timely alerts about regulatory changes and recommended actions." },
+   156→      { name: "Legal Knowledge Base", shortDesc: "Centralized legal knowledge management with AI search", fullDesc: "An intelligent knowledge management system that organizes legal documents, case files, and research materials with AI-powered search. It enables lawyers to quickly find relevant information across the firm's entire knowledge repository." },
+   157→    ],
+   158→  },
+   159→  {
+   160→    icon: ShoppingCart, title: "E-Commerce & Sales AI", tag: "E-Commerce", img: "/images/card-ecommerce.jpg",
+   161→    desc: "Product recommendation engines, dynamic pricing agents, customer behavior analytics, and automated marketing workflows.",
+   162→    agents: [
+   163→      { name: "Product Recommendation Engine", shortDesc: "Personalized product suggestions using collaborative filtering", fullDesc: "A recommendation agent that analyzes browsing history, purchase patterns, and customer preferences to deliver personalized product suggestions. It increases average order value by 15-30% through cross-selling and up-selling recommendations powered by collaborative and content-based filtering algorithms." },
+   164→      { name: "Dynamic Pricing Agent", shortDesc: "AI-optimized pricing based on demand, competition, and inventory", fullDesc: "An intelligent pricing agent that continuously optimizes product prices based on demand signals, competitor pricing, inventory levels, and customer willingness-to-pay. It maximizes revenue and margin while maintaining competitive positioning in the market." },
+   165→      { name: "Customer Behavior Analyzer", shortDesc: "Deep insights into purchasing patterns and customer segments", fullDesc: "An analytics agent that segments customers based on behavior patterns, identifies high-value customer profiles, and predicts future purchasing behavior. It provides actionable insights for marketing campaigns, product development, and customer retention strategies." },
+   166→      { name: "Abandoned Cart Recovery Bot", shortDesc: "Personalized multi-channel recovery sequences", fullDesc: "A recovery agent that identifies abandoned carts and triggers personalized recovery sequences across email, SMS, and push notifications. It optimizes timing, messaging, and incentives based on customer segment and cart value to maximize recovery rates." },
+   167→      { name: "Sales Pipeline Automation", shortDesc: "End-to-end sales process automation from lead to close", fullDesc: "A sales automation agent that manages the entire sales pipeline from lead qualification to deal closure. It automates follow-ups, updates CRM records, schedules meetings, and provides sales managers with pipeline visibility and forecasting insights." },
+   168→      { name: "Market Intelligence Agent", shortDesc: "Competitive monitoring and market trend analysis", fullDesc: "An intelligence agent that monitors competitor activities, market trends, and customer sentiment across social media and review platforms. It delivers actionable competitive intelligence to inform pricing, product, and marketing decisions." },
+   169→    ],
+   170→  },
+   171→];
+   172→
+   173→const processSteps = [
+   174→  { num: "01", title: "Identify", desc: "We surface the highest value AI opportunities, the ones you cannot see yet. Through deep analysis of your operations, data flows, and industry trends, we uncover automation potential that delivers real business impact.", icon: Search },
+   175→  { num: "02", title: "Design", desc: "We architect the solution around your reality, not a template. Every AI agent is custom-designed to integrate seamlessly with your existing systems, workflows, and business objectives.", icon: Lightbulb },
+   176→  { num: "03", title: "Build", desc: "We build it AI-natively, by people who build with AI. Our development team uses cutting-edge tools and frameworks like n8n, LangChain, and custom LLM integrations to create robust, scalable agent systems.", icon: Code2 },
+   177→  { num: "04", title: "Implement", desc: "We put it to work, deployed into real operations and measured. Our deployment process ensures smooth integration, thorough testing, and performance monitoring from day one.", icon: Cpu },
+   178→  { num: "05", title: "Enable", desc: "We train your people to own it, so value compounds after we leave. Comprehensive documentation, training sessions, and ongoing support ensure your team can operate and evolve the AI systems independently.", icon: Users },
+   179→];
+   180→
+   181→const whyUs = [
+   182→  { icon: TrendingUp, title: "Two Decades of Delivery", desc: "23+ years, 80+ organizations, and 100+ products shipped across 15+ industries. Our track record speaks for itself." },
+   183→  { icon: Layers, title: "End-to-End AI Under One Roof", desc: "Strategy, product, agents, data, and the team to run it. No handoffs, no gaps. Everything from ideation to production." },
+   184→  { icon: Zap, title: "AI-Native by Default", desc: "Built with AI, by people fluent in it. Modern from the ground up, and faster to ship than traditional approaches." },
+   185→  { icon: Target, title: "Human Centered", desc: "Measured by the impact technology has on real people, not just the technology itself. Every agent serves a human purpose." },
+   186→  { icon: Globe, title: "Global & Trusted", desc: "Delivering across Oman, Pakistan, the UK, and the US. Trusted by government, healthcare, education, and enterprise clients." },
+   187→  { icon: Shield, title: "Enterprise Grade Security", desc: "Every solution we build follows industry-standard security practices. Your data stays protected, your compliance stays intact." },
+   188→];
+   189→
+   190→const testimonials = [
+   191→  { text: "BinS ERP is a game-changer! Its intuitive interface and powerful automation have transformed the way I work. Managing tasks is a breeze now, and the responsive customer support is a huge plus. Highly recommended for anyone looking to boost productivity.", name: "Director", org: "Dhofar University", stars: 5 },
+   192→  { text: "BinS point of sale system is a lifesaver for my business. It is user-friendly and efficient, making transactions a breeze. The real-time insights help me make smarter decisions. I cannot imagine running my shop without it.", name: "Owner", org: "Colombiano", stars: 5 },
+   193→  { text: "The institute website exceeded my expectations. It is informative, easy to navigate, and captures the essence of the institute perfectly. The course details, faculty information, and registration process are all seamlessly presented.", name: "Director", org: "DIA Institute", stars: 5 },
+   194→  { text: "BinS tourism software developed is a game-changer for travelers. Its user-friendly interface and comprehensive features make trip planning a breeze. From itinerary customization to real-time updates, it enhances the travel experience.", name: "Director", org: "Ministry of Tourism", stars: 5 },
+   195→];
+   196→
+   197→const trustedBy = ["Dhofar University", "Ministry of Tourism", "Salalah Gallery", "Colombiano", "DIA Institute", "FC Pakistan", "Agaaz NGO", "Mehak Valley"];
+   198→const techStack = ["n8n", "OpenAI", "LangChain", "Python", "TypeScript", "PostgreSQL", "Docker", "AWS", "GCP", "Slack", "Gmail", "Telegram"];
+   199→
+   200→/* ═══════════ COMPONENTS ═══════════ */
+   201→
+   202→function Navbar() {
+   203→  const [scrolled, setScrolled] = useState(false);
+   204→  const [mobileOpen, setMobileOpen] = useState(false);
+   205→  const { scrollY } = useScroll();
+   206→  const navBg = useTransform(scrollY, [0, 80], ["rgba(4,8,15,0)", "rgba(4,8,15,0.92)"]);
+   207→  const navBorder = useTransform(scrollY, [0, 80], ["rgba(160,192,0,0)", "rgba(160,192,0,0.12)"]);
+   208→  const logoScale = useTransform(scrollY, [0, 200], [1, 0.85]);
+   209→
+   210→  const links = [
+   211→    { label: "Home", href: "#hero" },
+   212→    { label: "About", href: "#about" },
+   213→    { label: "Services", href: "#services" },
+   214→    { label: "AI Agents", href: "#agents" },
+   215→    { label: "Process", href: "#process" },
+   216→    { label: "Contact", href: "#contact" },
+   217→  ];
+   218→
+   219→  return (
+   220→    <motion.nav className="fixed top-0 left-0 right-0 z-50 backdrop-blur-2xl" style={{ backgroundColor: navBg, borderBottom: `1px solid`, borderBottomColor: navBorder }}>
+   221→      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+   222→        <div className="flex items-center justify-between h-16 sm:h-20">
+   223→          <motion.a href="#hero" className="flex items-center gap-3 group" style={{ scale: logoScale }} whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
+   224→            <div className="relative">
+   225→              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-br from-[#a0c000] to-[#7a9a00] flex items-center justify-center overflow-hidden shadow-lg shadow-[#a0c000]/20">
+   226→                <Image src="/images/bins-logo_ai.png" alt="BinS AI" width={26} height={26} className="relative z-10" />
+   227→              </div>
+   228→              <div className="absolute -inset-1 rounded-xl bg-[#a0c000]/20 blur-md opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+   229→            </div>
+
+[showing lines 30-229 of 862; use offset=230 with limit to continue reading]

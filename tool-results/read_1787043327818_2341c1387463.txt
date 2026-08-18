@@ -1,0 +1,862 @@
+     1→"use client";
+     2→
+     3→import { useEffect, useState, useRef, useCallback } from "react";
+     4→import { motion, useInView, useScroll, useTransform, AnimatePresence } from "framer-motion";
+     5→import {
+     6→  Bot, Brain, ArrowRight, CheckCircle2, ChevronRight, Factory,
+     7→  GraduationCap, Mail, MessageSquare, Phone, Zap, Shield,
+     8→  BarChart3, Code2, Globe, Users, Workflow, Sparkles, Search,
+     9→  Menu, X, Star, Building2, Stethoscope, Scale, ShoppingCart,
+    10→  TrendingUp, Lightbulb, Target, Layers, Network, ArrowUpRight,
+    11→  Monitor, Cpu, Database, ArrowUp, ExternalLink, Settings, Eye,
+    12→} from "lucide-react";
+    13→import { Button } from "@/components/ui/button";
+    14→import { Card, CardContent } from "@/components/ui/card";
+    15→import { Badge } from "@/components/ui/badge";
+    16→import Image from "next/image";
+    17→
+    18→/* ═══════════ ANIMATION HELPERS ═══════════ */
+    19→
+    20→function FadeIn({ children, delay = 0, direction = "up", className = "" }: {
+    21→  children: React.ReactNode; delay?: number; direction?: "up" | "down" | "left" | "right"; className?: string;
+    22→}) {
+    23→  const ref = useRef(null);
+    24→  const isInView = useInView(ref, { once: true, margin: "-60px" });
+    25→  const d = { up: { y: 50, x: 0 }, down: { y: -50, x: 0 }, left: { y: 0, x: 50 }, right: { y: 0, x: -50 } }[direction];
+    26→  return (
+    27→    <motion.div ref={ref} initial={{ opacity: 0, y: d.y, x: d.x }} animate={isInView ? { opacity: 1, y: 0, x: 0 } : {}} transition={{ duration: 0.8, delay, ease: [0.22, 1, 0.36, 1] }} className={className}>{children}</motion.div>
+    28→  );
+    29→}
+    30→
+    31→function StaggerContainer({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+    32→  const ref = useRef(null);
+    33→  const isInView = useInView(ref, { once: true, margin: "-40px" });
+    34→  return (
+    35→    <motion.div ref={ref} initial="hidden" animate={isInView ? "visible" : "hidden"} variants={{ visible: { transition: { staggerChildren: 0.08 } }, hidden: {} }} className={className}>{children}</motion.div>
+    36→  );
+    37→}
+    38→
+    39→function StaggerItem({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+    40→  return (
+    41→    <motion.div variants={{ hidden: { opacity: 0, y: 35 }, visible: { opacity: 1, y: 0, transition: { duration: 0.7, ease: [0.22, 1, 0.36, 1] } } }} className={className}>{children}</motion.div>
+    42→  );
+    43→}
+    44→
+    45→function CountUp({ target, suffix = "" }: { target: number; suffix?: string }) {
+    46→  const [count, setCount] = useState(0);
+    47→  const ref = useRef(null);
+    48→  const isInView = useInView(ref, { once: true });
+    49→  useEffect(() => {
+    50→    if (!isInView) return;
+    51→    let start = 0;
+    52→    const step = target / 120;
+    53→    const timer = setInterval(() => { start += step; if (start >= target) { setCount(target); clearInterval(timer); } else setCount(Math.floor(start)); }, 16);
+    54→    return () => clearInterval(timer);
+    55→  }, [isInView, target]);
+    56→  return <span ref={ref}>{count}{suffix}</span>;
+    57→}
+    58→
+    59→/* ═══════════ DATA ═══════════ */
+    60→
+    61→const stats = [
+    62→  { value: 23, suffix: "+", label: "Years of Innovation" },
+    63→  { value: 80, suffix: "+", label: "Organizations Served" },
+    64→  { value: 15, suffix: "+", label: "Industries Transformed" },
+    65→  { value: 50, suffix: "+", label: "AI Agents Built" },
+    66→  { value: 100, suffix: "+", label: "Products Shipped" },
+    67→];
+    68→
+    69→const services = [
+    70→  { icon: Brain, title: "AI Strategy & Consulting", desc: "We find where AI creates value, with a clear roadmap, governance, and ROI you can defend. Our team analyzes your current operations and identifies the highest-impact automation opportunities tailored to your industry.", img: "/images/hero-bg.png" },
+    71→  { icon: Bot, title: "AI Agents & Automation", desc: "Intelligent agents and workflows that erase manual work and unlock speed. We design autonomous AI agents that handle complex business processes, from customer support to data analysis, operating 24/7 with precision.", img: "/images/card-manufacturing.jpg" },
+    72→  { icon: MessageSquare, title: "Conversational AI & NLP", desc: "Solutions for chat, search, content, and language understanding at scale. Our conversational AI systems understand context, sentiment, and intent to deliver human-like interactions across all channels.", img: "/images/card-chatbot.jpg" },
+    73→  { icon: BarChart3, title: "Data & Predictive Intelligence", desc: "Data pipelines and forecasting systems that turn signals into decisions. We build end-to-end data infrastructure that feeds your AI agents with clean, real-time information for smarter business outcomes.", img: "/images/card-healthcare.jpg" },
+    74→  { icon: Code2, title: "AI Product Development", desc: "We design and ship intelligent products end to end: web, mobile, and cloud, built to scale. From concept to production, our AI-native development process ensures your product is future-ready.", img: "/images/card-education.jpg" },
+    75→  { icon: Users, title: "Dedicated Teams & Augmentation", desc: "Embed vetted, AI-fluent engineers, and trained AI agents, straight into your team. We provide the talent and intelligence infrastructure your organization needs to accelerate its AI transformation.", img: "/images/card-ecommerce.jpg" },
+    76→];
+    77→
+    78→interface Agent {
+    79→  name: string;
+    80→  shortDesc: string;
+    81→  fullDesc: string;
+    82→  features: string[];
+    83→  tech: string[];
+    84→}
+    85→
+    86→interface AgentCategory {
+    87→  icon: React.ComponentType<{ className?: string }>;
+    88→  title: string;
+    89→  tag: string;
+    90→  desc: string;
+    91→  agents: Agent[];
+    92→  gradient: string;
+    93→  img: string;
+    94→}
+    95→
+    96→const agentCategories: AgentCategory[] = [
+    97→  {
+    98→    icon: GraduationCap, title: "Education AI Agents", tag: "Education", img: "/images/card-education.jpg",
+    99→    desc: "AI-powered learning assistants, automated grading systems, student helpdesk bots, and intelligent tutoring agents that transform the educational experience for institutions and students alike.",
+   100→    gradient: "from-[#a0c000] to-[#7a9a00]",
+   101→    agents: [
+   102→      { name: "AI Student Helpdesk Agent", shortDesc: "24/7 automated student query resolution with contextual understanding", fullDesc: "An intelligent helpdesk agent that leverages NLP and knowledge base integration to provide instant, accurate responses to student inquiries. It handles FAQs, course information, admission queries, and technical support tickets with human-like conversation. The agent learns from every interaction to continuously improve response quality and can seamlessly escalate complex issues to human staff when needed.", features: ["Multi-language support", "Integration with LMS platforms", "Sentiment-aware routing", "Automatic ticket creation"], tech: ["OpenAI GPT", "n8n Workflows", "Knowledge Base RAG"] },
+   103→      { name: "Automated Assignment Grading", shortDesc: "AI-powered assessment evaluation with detailed feedback generation", fullDesc: "This agent automates the grading process for essays, short answers, and coding assignments using advanced language models. It provides consistent, unbiased evaluation with detailed constructive feedback for each student. The system supports custom rubrics, plagiarism detection, and generates analytics dashboards showing class-wide performance trends and individual student progress over time.", features: ["Custom rubric support", "Plagiarism detection", "Feedback generation", "Grade analytics dashboard"], tech: ["GPT-4 Evaluation", "Similarity Detection", "Google Sheets API"] },
+   104→      { name: "Intelligent Tutoring System", shortDesc: "Personalized learning paths adapted to individual student needs", fullDesc: "An adaptive tutoring agent that creates personalized learning experiences by analyzing student performance data, learning style preferences, and knowledge gaps. It generates customized study plans, practice questions, and explanatory content tailored to each student's pace and comprehension level, resulting in significantly improved learning outcomes.", features: ["Adaptive learning paths", "Knowledge gap analysis", "Progress tracking", "Multi-format content"], tech: ["Adaptive Algorithms", "Content Generation", "Analytics Engine"] },
+   105→      { name: "Course Recommendation Engine", shortDesc: "Data-driven course suggestions based on career goals and skill gaps", fullDesc: "A sophisticated recommendation agent that analyzes student academic history, career aspirations, industry trends, and skill gap assessments to suggest optimal course selections. It uses collaborative filtering and content-based algorithms to match students with courses that maximize their career readiness and employability in target industries.", features: ["Career path mapping", "Skill gap analysis", "Industry trend integration", "Peer comparison"], tech: ["Recommendation Engine", "Data Pipeline", "Predictive Analytics"] },
+   106→      { name: "Student Performance Analytics", shortDesc: "Comprehensive dashboards predicting at-risk students and outcomes", fullDesc: "An analytics agent that aggregates data from LMS, attendance systems, and assessment platforms to generate comprehensive student performance dashboards. It uses predictive modeling to identify at-risk students before they fall behind, enabling early intervention. The system provides educators with actionable insights and automated alerts to improve retention rates.", features: ["Predictive risk scoring", "Automated early alerts", "Custom dashboards", "Trend analysis"], tech: ["Machine Learning", "Data Aggregation", "Visualization"] },
+   107→      { name: "AI-Powered LMS Assistant", shortDesc: "Smart content management and automated administrative workflows", fullDesc: "An intelligent assistant that integrates with existing Learning Management Systems to automate content organization, enrollment management, and administrative workflows. It can auto-categorize learning materials, generate course summaries, manage discussion forums, and provide instructors with insights into engagement patterns and content effectiveness.", features: ["Auto-content categorization", "Enrollment automation", "Discussion moderation", "Engagement insights"], tech: ["LMS Integration", "Content Analysis", "Workflow Automation"] },
+   108→    ],
+   109→  },
+   110→  {
+   111→    icon: Factory, title: "Manufacturing AI Agents", tag: "Manufacturing", img: "/images/card-manufacturing.jpg",
+   112→    desc: "Predictive maintenance agents, quality control automation, supply chain optimization, and production monitoring systems that drive efficiency and reduce downtime across manufacturing operations.",
+   113→    gradient: "from-[#7a9a00] to-[#a0c000]",
+   114→    agents: [
+   115→      { name: "Predictive Maintenance Agent", shortDesc: "Equipment failure prediction using sensor data and ML models", fullDesc: "This agent continuously monitors equipment sensor data (vibration, temperature, pressure) and uses machine learning models to predict potential failures before they occur. It schedules maintenance proactively, reducing unplanned downtime by up to 40% and extending equipment lifespan. The system integrates with CMMS platforms to auto-generate work orders and optimize maintenance crew scheduling.", features: ["Real-time sensor monitoring", "Failure probability scoring", "Auto work-order generation", "Crew scheduling"], tech: ["IoT Sensors", "ML Predictive Models", "CMMS Integration"] },
+   116→      { name: "Quality Inspection Automation", shortDesc: "Computer vision-powered defect detection on production lines", fullDesc: "An AI-powered quality inspection agent that uses computer vision to detect defects, measure dimensions, and verify product specifications in real-time on production lines. It achieves higher accuracy than manual inspection while processing thousands of units per hour, dramatically reducing quality escape rates and associated costs.", features: ["Real-time defect detection", "Dimensional verification", "Statistical process control", "Defect classification"], tech: ["Computer Vision", "Edge Computing", "SPC Analysis"] },
+   117→      { name: "Supply Chain Optimizer", shortDesc: "Demand forecasting and inventory optimization across the supply chain", fullDesc: "A comprehensive supply chain agent that analyzes historical data, market trends, and external factors to generate accurate demand forecasts. It optimizes inventory levels across multiple warehouses, reduces carrying costs, and prevents stockouts. The agent automatically adjusts reorder points and quantities based on real-time supply chain conditions.", features: ["Multi-warehouse optimization", "Demand forecasting", "Supplier risk assessment", "Cost reduction analytics"], tech: ["Time Series Forecasting", "Optimization Algorithms", "ERP Integration"] },
+   118→      { name: "Production Monitoring Agent", shortDesc: "Real-time OEE tracking and bottleneck identification", fullDesc: "This agent provides real-time visibility into production operations by tracking Overall Equipment Effectiveness (OEE), cycle times, and throughput rates. It identifies bottlenecks, predicts production shortfalls, and suggests optimal scheduling adjustments. Automated alerts notify managers of deviations from production targets.", features: ["OEE real-time tracking", "Bottleneck detection", "Production scheduling", "Automated alerts"], tech: ["Real-time Analytics", "Production Planning", "IoT Integration"] },
+   119→      { name: "Inventory Forecasting System", shortDesc: "AI-driven inventory level prediction and reorder optimization", fullDesc: "An intelligent forecasting system that uses advanced time-series models and machine learning to predict optimal inventory levels. It considers seasonality, supplier lead times, demand variability, and holding costs to minimize total inventory cost while maintaining target service levels across all SKUs.", features: ["Seasonal adjustment", "Lead time analysis", "Safety stock optimization", "SKU-level forecasting"], tech: ["Time Series ML", "Cost Optimization", "Inventory Analytics"] },
+   120→      { name: "Safety Compliance Monitor", shortDesc: "Automated workplace safety observation and regulatory compliance", fullDesc: "An AI agent that monitors workplace safety through camera feeds and sensor data, detecting safety violations in real-time. It tracks compliance with OSHA regulations, generates incident reports, and maintains audit-ready documentation. The system provides predictive safety analytics to prevent incidents before they occur.", features: ["Real-time violation detection", "OSHA compliance tracking", "Incident report generation", "Predictive safety analytics"], tech: ["Computer Vision", "Compliance Engine", "Document Generation"] },
+   121→    ],
+   122→  },
+   123→  {
+   124→    icon: Stethoscope, title: "AI Healthcare", tag: "Healthcare", img: "/images/card-healthcare.jpg",
+   125→    desc: "Virtual healthcare assistants, patient triage systems, medical document analysis, and appointment scheduling agents that improve patient care while reducing administrative burden.",
+   126→    agents: [
+   127→      { name: "Patient Triage Agent", shortDesc: "Symptom assessment and care urgency prioritization", fullDesc: "An intelligent triage agent that collects patient symptoms through conversational interface, assesses urgency levels, and recommends appropriate care pathways. It reduces emergency department wait times by directing patients to the right level of care and provides preliminary guidance while they wait for professional consultation.", features: ["Conversational symptom collection", "Urgency scoring", "Care pathway routing", "Wait time reduction"], tech: ["NLP Triage Engine", "Medical Knowledge Base", "EHR Integration"] },
+   128→      { name: "Medical Document Analyzer", shortDesc: "Automated extraction of structured data from medical records", fullDesc: "This agent processes medical documents including clinical notes, lab results, and imaging reports to extract structured data for clinical decision support. It identifies key findings, flags abnormalities, and summarizes patient histories to assist physicians in making faster, more informed treatment decisions.", features: ["Clinical NLP extraction", "Abnormality flagging", "Patient history summary", "Decision support"], tech: ["Medical NLP", "Document AI", "EHR Integration"] },
+   129→      { name: "Appointment Scheduling Bot", shortDesc: "Smart scheduling that optimizes provider utilization and patient access", fullDesc: "An intelligent scheduling agent that manages appointments across multiple providers and locations. It optimizes schedules based on provider availability, patient preferences, appointment types, and predicted no-show rates. The system handles rescheduling, cancellations, and waitlist management automatically.", features: ["Multi-provider optimization", "No-show prediction", "Automated reminders", "Waitlist management"], tech: ["Scheduling Algorithm", "Prediction Model", "Calendar Integration"] },
+   130→      { name: "Healthcare Data Pipeline", shortDesc: "Automated ETL and data quality management for healthcare systems", fullDesc: "A robust data pipeline agent that automates the extraction, transformation, and loading of healthcare data from disparate sources. It ensures data quality, handles HIPAA compliance requirements, and delivers clean, validated data to analytics and reporting systems in real-time.", features: ["HIPAA-compliant processing", "Data quality validation", "Real-time ETL", "Audit trail"], tech: ["ETL Workflows", "Data Validation", "Compliance Engine"] },
+   131→      { name: "Telemedicine Assistant", shortDesc: "Pre-visit preparation and post-consultation follow-up automation", fullDesc: "An AI assistant that enhances telemedicine encounters by collecting patient information before visits, generating preliminary assessments, and automating post-consultation follow-ups. It ensures patients are prepared with the right information and that care plans are executed after the virtual visit.", features: ["Pre-visit data collection", "Post-visit follow-up", "Care plan adherence", "Patient engagement"], tech: ["Conversational AI", "Care Plan Engine", "Notification System"] },
+   132→      { name: "Prescription Verification Agent", shortDesc: "Automated drug interaction checking and prescription validation", fullDesc: "This agent verifies prescriptions by checking drug-drug interactions, dosage appropriateness, and patient allergy history. It cross-references against clinical guidelines and alerts pharmacists and physicians to potential issues before medications are dispensed, significantly reducing medication errors.", features: ["Drug interaction checking", "Dosage validation", "Allergy cross-reference", "Clinical guideline compliance"], tech: ["Drug Database", "Clinical Rules Engine", "Alert System"] },
+   133→    ],
+   134→  },
+   135→  {
+   136→    icon: MessageSquare, title: "Conversational Chatbots", tag: "Chatbots", img: "/images/card-chatbot.jpg",
+   137→    desc: "GPT-powered conversational agents for customer support, sales assistance, internal knowledge bases, and multi-channel communication.",
+   138→    agents: [
+   139→      { name: "Customer Support Chatbot", shortDesc: "Tier-1 support automation with intelligent escalation", fullDesc: "A conversational AI agent that handles the majority of Tier-1 customer support inquiries without human intervention. It understands customer intent, retrieves relevant knowledge base articles, processes returns and exchanges, and seamlessly escalates complex issues to human agents with full conversation context preserved." },
+   140→      { name: "Sales Qualification Agent", shortDesc: "Lead scoring and automated prospect engagement", fullDesc: "An AI agent that engages website visitors in natural conversation, qualifies leads based on predefined criteria, and routes high-value prospects to sales teams. It asks intelligent follow-up questions, provides relevant product information, and maintains engagement through personalized communication sequences." },
+   141→      { name: "Internal Knowledge Base Bot", shortDesc: "Enterprise search with contextual answer generation", fullDesc: "An intelligent search agent that provides instant answers from internal company knowledge bases, wikis, and document repositories. It understands context, cites sources, and delivers precise answers to employee questions, reducing time spent searching for information by up to 70%." },
+   142→      { name: "Multi-Channel Support Agent", shortDesc: "Unified AI support across web, email, chat, and social", fullDesc: "A unified support agent that maintains consistent, high-quality conversations across all customer communication channels including web chat, email, social media DMs, and SMS. It provides context-aware responses regardless of the channel and smoothly transfers context between channels." },
+   143→      { name: "Lead Generation Chatbot", shortDesc: "Interactive qualification and nurturing of website visitors", fullDesc: "A proactive engagement agent that initiates conversations with website visitors, qualifies them through intelligent questioning, captures contact information, and nurtures leads through personalized follow-up sequences. It integrates with CRM systems to ensure no opportunity is lost." },
+   144→      { name: "FAQ Automation Agent", shortDesc: "Self-service resolution of repetitive customer questions", fullDesc: "An automated FAQ agent that handles the high volume of repetitive customer questions, providing instant, accurate responses 24/7. It continuously learns from new questions and feedback to expand its knowledge base, reducing support ticket volume by 40-60%." },
+   145→    ],
+   146→  },
+   147→  {
+   148→    icon: Scale, title: "Law & Legal Tech", tag: "Legal", img: "/images/card-legal.jpg",
+   149→    desc: "Legal document analysis, contract review automation, compliance monitoring, and case management agents.",
+   150→    agents: [
+   151→      { name: "Legal Contract Analyzer", shortDesc: "AI-powered contract review with risk identification", fullDesc: "An AI agent that reviews legal contracts to identify key clauses, potential risks, and non-standard terms. It compares contracts against approved templates and legal standards, flagging deviations for attorney review. The system reduces contract review time by up to 80% while improving accuracy and consistency." },
+   152→      { name: "Compliance Monitoring Agent", shortDesc: "Continuous regulatory compliance tracking and reporting", fullDesc: "A compliance agent that continuously monitors regulatory changes across jurisdictions and maps them to organizational policies. It generates compliance reports, identifies gaps, and recommends policy updates to maintain adherence to evolving legal requirements." },
+   153→      { name: "Case Research Assistant", shortDesc: "Automated legal research and precedent analysis", fullDesc: "An AI-powered research assistant that searches case law, statutes, and legal commentary to find relevant precedents and arguments. It summarizes findings, identifies supporting and opposing authorities, and generates research memoranda for attorneys." },
+   154→      { name: "Document Drafting Agent", shortDesc: "Automated generation of legal documents from templates", fullDesc: "A drafting agent that generates legal documents from templates by extracting relevant information from case files and client inputs. It ensures consistency, checks for errors, and maintains version control across document iterations." },
+   155→      { name: "Regulatory Compliance Bot", shortDesc: "Industry-specific regulation tracking and impact assessment", fullDesc: "A specialized bot that tracks industry-specific regulations, assesses their impact on business operations, and generates compliance checklists. It provides timely alerts about regulatory changes and recommended actions." },
+   156→      { name: "Legal Knowledge Base", shortDesc: "Centralized legal knowledge management with AI search", fullDesc: "An intelligent knowledge management system that organizes legal documents, case files, and research materials with AI-powered search. It enables lawyers to quickly find relevant information across the firm's entire knowledge repository." },
+   157→    ],
+   158→  },
+   159→  {
+   160→    icon: ShoppingCart, title: "E-Commerce & Sales AI", tag: "E-Commerce", img: "/images/card-ecommerce.jpg",
+   161→    desc: "Product recommendation engines, dynamic pricing agents, customer behavior analytics, and automated marketing workflows.",
+   162→    agents: [
+   163→      { name: "Product Recommendation Engine", shortDesc: "Personalized product suggestions using collaborative filtering", fullDesc: "A recommendation agent that analyzes browsing history, purchase patterns, and customer preferences to deliver personalized product suggestions. It increases average order value by 15-30% through cross-selling and up-selling recommendations powered by collaborative and content-based filtering algorithms." },
+   164→      { name: "Dynamic Pricing Agent", shortDesc: "AI-optimized pricing based on demand, competition, and inventory", fullDesc: "An intelligent pricing agent that continuously optimizes product prices based on demand signals, competitor pricing, inventory levels, and customer willingness-to-pay. It maximizes revenue and margin while maintaining competitive positioning in the market." },
+   165→      { name: "Customer Behavior Analyzer", shortDesc: "Deep insights into purchasing patterns and customer segments", fullDesc: "An analytics agent that segments customers based on behavior patterns, identifies high-value customer profiles, and predicts future purchasing behavior. It provides actionable insights for marketing campaigns, product development, and customer retention strategies." },
+   166→      { name: "Abandoned Cart Recovery Bot", shortDesc: "Personalized multi-channel recovery sequences", fullDesc: "A recovery agent that identifies abandoned carts and triggers personalized recovery sequences across email, SMS, and push notifications. It optimizes timing, messaging, and incentives based on customer segment and cart value to maximize recovery rates." },
+   167→      { name: "Sales Pipeline Automation", shortDesc: "End-to-end sales process automation from lead to close", fullDesc: "A sales automation agent that manages the entire sales pipeline from lead qualification to deal closure. It automates follow-ups, updates CRM records, schedules meetings, and provides sales managers with pipeline visibility and forecasting insights." },
+   168→      { name: "Market Intelligence Agent", shortDesc: "Competitive monitoring and market trend analysis", fullDesc: "An intelligence agent that monitors competitor activities, market trends, and customer sentiment across social media and review platforms. It delivers actionable competitive intelligence to inform pricing, product, and marketing decisions." },
+   169→    ],
+   170→  },
+   171→];
+   172→
+   173→const processSteps = [
+   174→  { num: "01", title: "Identify", desc: "We surface the highest value AI opportunities, the ones you cannot see yet. Through deep analysis of your operations, data flows, and industry trends, we uncover automation potential that delivers real business impact.", icon: Search },
+   175→  { num: "02", title: "Design", desc: "We architect the solution around your reality, not a template. Every AI agent is custom-designed to integrate seamlessly with your existing systems, workflows, and business objectives.", icon: Lightbulb },
+   176→  { num: "03", title: "Build", desc: "We build it AI-natively, by people who build with AI. Our development team uses cutting-edge tools and frameworks like n8n, LangChain, and custom LLM integrations to create robust, scalable agent systems.", icon: Code2 },
+   177→  { num: "04", title: "Implement", desc: "We put it to work, deployed into real operations and measured. Our deployment process ensures smooth integration, thorough testing, and performance monitoring from day one.", icon: Cpu },
+   178→  { num: "05", title: "Enable", desc: "We train your people to own it, so value compounds after we leave. Comprehensive documentation, training sessions, and ongoing support ensure your team can operate and evolve the AI systems independently.", icon: Users },
+   179→];
+   180→
+   181→const whyUs = [
+   182→  { icon: TrendingUp, title: "Two Decades of Delivery", desc: "23+ years, 80+ organizations, and 100+ products shipped across 15+ industries. Our track record speaks for itself." },
+   183→  { icon: Layers, title: "End-to-End AI Under One Roof", desc: "Strategy, product, agents, data, and the team to run it. No handoffs, no gaps. Everything from ideation to production." },
+   184→  { icon: Zap, title: "AI-Native by Default", desc: "Built with AI, by people fluent in it. Modern from the ground up, and faster to ship than traditional approaches." },
+   185→  { icon: Target, title: "Human Centered", desc: "Measured by the impact technology has on real people, not just the technology itself. Every agent serves a human purpose." },
+   186→  { icon: Globe, title: "Global & Trusted", desc: "Delivering across Oman, Pakistan, the UK, and the US. Trusted by government, healthcare, education, and enterprise clients." },
+   187→  { icon: Shield, title: "Enterprise Grade Security", desc: "Every solution we build follows industry-standard security practices. Your data stays protected, your compliance stays intact." },
+   188→];
+   189→
+   190→const testimonials = [
+   191→  { text: "BinS ERP is a game-changer! Its intuitive interface and powerful automation have transformed the way I work. Managing tasks is a breeze now, and the responsive customer support is a huge plus. Highly recommended for anyone looking to boost productivity.", name: "Director", org: "Dhofar University", stars: 5 },
+   192→  { text: "BinS point of sale system is a lifesaver for my business. It is user-friendly and efficient, making transactions a breeze. The real-time insights help me make smarter decisions. I cannot imagine running my shop without it.", name: "Owner", org: "Colombiano", stars: 5 },
+   193→  { text: "The institute website exceeded my expectations. It is informative, easy to navigate, and captures the essence of the institute perfectly. The course details, faculty information, and registration process are all seamlessly presented.", name: "Director", org: "DIA Institute", stars: 5 },
+   194→  { text: "BinS tourism software developed is a game-changer for travelers. Its user-friendly interface and comprehensive features make trip planning a breeze. From itinerary customization to real-time updates, it enhances the travel experience.", name: "Director", org: "Ministry of Tourism", stars: 5 },
+   195→];
+   196→
+   197→const trustedBy = ["Dhofar University", "Ministry of Tourism", "Salalah Gallery", "Colombiano", "DIA Institute", "FC Pakistan", "Agaaz NGO", "Mehak Valley"];
+   198→const techStack = ["n8n", "OpenAI", "LangChain", "Python", "TypeScript", "PostgreSQL", "Docker", "AWS", "GCP", "Slack", "Gmail", "Telegram"];
+   199→
+   200→/* ═══════════ COMPONENTS ═══════════ */
+   201→
+   202→function Navbar() {
+   203→  const [scrolled, setScrolled] = useState(false);
+   204→  const [mobileOpen, setMobileOpen] = useState(false);
+   205→  const { scrollY } = useScroll();
+   206→  const navBg = useTransform(scrollY, [0, 80], ["rgba(4,8,15,0)", "rgba(4,8,15,0.92)"]);
+   207→  const navBorder = useTransform(scrollY, [0, 80], ["rgba(160,192,0,0)", "rgba(160,192,0,0.12)"]);
+   208→  const logoScale = useTransform(scrollY, [0, 200], [1, 0.85]);
+   209→
+   210→  const links = [
+   211→    { label: "Home", href: "#hero" },
+   212→    { label: "About", href: "#about" },
+   213→    { label: "Services", href: "#services" },
+   214→    { label: "AI Agents", href: "#agents" },
+   215→    { label: "Process", href: "#process" },
+   216→    { label: "Contact", href: "#contact" },
+   217→  ];
+   218→
+   219→  return (
+   220→    <motion.nav className="fixed top-0 left-0 right-0 z-50 backdrop-blur-2xl" style={{ backgroundColor: navBg, borderBottom: `1px solid`, borderBottomColor: navBorder }}>
+   221→      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+   222→        <div className="flex items-center justify-between h-16 sm:h-20">
+   223→          <motion.a href="#hero" className="flex items-center gap-3 group" style={{ scale: logoScale }} whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
+   224→            <div className="relative">
+   225→              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-br from-[#a0c000] to-[#7a9a00] flex items-center justify-center overflow-hidden shadow-lg shadow-[#a0c000]/20">
+   226→                <Image src="/images/bins-logo_ai.png" alt="BinS AI" width={26} height={26} className="relative z-10" />
+   227→              </div>
+   228→              <div className="absolute -inset-1 rounded-xl bg-[#a0c000]/20 blur-md opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+   229→            </div>
+   230→            <div className="flex flex-col">
+   231→              <span className="font-display font-bold text-base sm:text-lg leading-tight text-white tracking-tight">BinS AI</span>
+   232→              <span className="text-[9px] sm:text-[10px] text-[#a0c000] leading-tight tracking-[0.15em] uppercase font-medium">by BinS Hub</span>
+   233→            </div>
+   234→          </motion.a>
+   235→
+   236→          <div className="hidden lg:flex items-center gap-1">
+   237→            {links.map((l) => (
+   238→              <motion.a key={l.href} href={l.href} className="relative px-4 py-2 text-sm text-slate-400 hover:text-[#c0e000] transition-colors group" whileHover={{ y: -1 }}>
+   239→                {l.label}
+   240→                <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-0 h-[2px] bg-gradient-to-r from-[#a0c000] to-[#c0e000] group-hover:w-3/4 transition-all duration-300 rounded-full" />
+   241→              </motion.a>
+   242→            ))}
+   243→            <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} className="ml-4">
+   244→              <Button asChild className="bg-gradient-to-r from-[#a0c000] to-[#7a9a00] hover:from-[#c0e000] hover:to-[#a0c000] text-[#04080f] font-bold text-sm px-6 shadow-lg shadow-[#a0c000]/25 hover:shadow-[#a0c000]/40 transition-shadow">
+   245→                <a href="#contact">Start a Project <ArrowRight className="ml-2 w-3.5 h-3.5" /></a>
+   246→              </Button>
+   247→            </motion.div>
+   248→          </div>
+   249→
+   250→          <button className="lg:hidden text-white p-2" onClick={() => setMobileOpen(!mobileOpen)}>
+   251→            <AnimatePresence mode="wait">{mobileOpen ? <X key="x" size={22} /> : <Menu key="m" size={22} />}</AnimatePresence>
+   252→          </button>
+   253→        </div>
+   254→      </div>
+   255→
+   256→      <AnimatePresence>{mobileOpen && (
+   257→        <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="lg:hidden bg-[#060d18]/98 backdrop-blur-2xl border-t border-[#a0c000]/8 overflow-hidden">
+   258→          <div className="px-6 py-4 space-y-1">
+   259→            {links.map((l, i) => (
+   260→              <motion.a key={l.href} href={l.href} onClick={() => setMobileOpen(false)} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.05 }} className="block py-3 text-sm text-slate-300 hover:text-[#c0e000] transition-colors border-b border-white/5 font-medium">{l.label}</motion.a>
+   261→            ))}
+   262→            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="pt-4">
+   263→              <Button asChild className="w-full bg-gradient-to-r from-[#a0c000] to-[#7a9a00] text-[#04080f] font-bold text-sm"><a href="#contact" onClick={() => setMobileOpen(false)}>Start a Project</a></Button>
+   264→            </motion.div>
+   265→          </div>
+   266→        </motion.div>
+   267→      )}</AnimatePresence>
+   268→    </motion.nav>
+   269→  );
+   270→}
+   271→
+   272→function HeroSection() {
+   273→  const { scrollY } = useScroll();
+   274→  const heroOpacity = useTransform(scrollY, [0, 600], [1, 0]);
+   275→  const heroScale = useTransform(scrollY, [0, 600], [1, 0.92]);
+   276→  const heroY = useTransform(scrollY, [0, 600], [0, 80]);
+   277→
+   278→  return (
+   279→    <section id="hero" className="relative min-h-screen flex items-center justify-center overflow-hidden">
+   280→      {/* Hero BG image with Ken Burns */}
+   281→      <div className="absolute inset-0">
+   282→        <Image src="/images/hero-bg.png" alt="" fill className="object-cover object-center hero-ken-burns opacity-30" priority />
+   283→        <div className="absolute inset-0 bg-gradient-to-b from-[#04080f]/60 via-[#04080f]/80 to-[#04080f]" />
+   284→      </div>
+   285→      <div className="absolute inset-0 hero-grid" />
+   286→      <div className="absolute top-1/4 left-1/6 w-[500px] h-[500px] rounded-full bg-[#a0c000]/6 blur-[120px] orb-1" />
+   287→      <div className="absolute bottom-1/4 right-1/6 w-[400px] h-[400px] rounded-full bg-[#c0e000]/4 blur-[100px] orb-2" />
+   288→      <div className="absolute top-1/2 right-1/3 w-[300px] h-[300px] rounded-full bg-[#7a9a00]/5 blur-[80px] orb-3" />
+   289→
+   290→      <motion.div style={{ opacity: heroOpacity, scale: heroScale, y: heroY }} className="relative z-10 max-w-5xl mx-auto px-4 text-center pt-28 pb-20">
+   291→        <motion.div initial={{ opacity: 0, y: 20, scale: 0.9 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}>
+   292→          <Badge className="mb-6 border-[#a0c000]/25 text-[#c0e000] bg-[#a0c000]/5 px-4 py-1.5 text-xs tracking-wider uppercase backdrop-blur-sm">
+   293→            <Sparkles className="w-3 h-3 mr-1.5" /> AI Innovation &middot; Agent Development &middot; Consulting
+   294→          </Badge>
+   295→        </motion.div>
+   296→
+   297→        <motion.h1 initial={{ opacity: 0, y: 35 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.9, delay: 0.15, ease: [0.22, 1, 0.36, 1] }} className="font-display text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-bold leading-[1.08] tracking-tight mb-6">
+   298→          Building the Future of <span className="gradient-text">Intelligent Automation</span>
+   299→        </motion.h1>
+   300→
+   301→        <motion.p initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.9, delay: 0.3 }} className="text-lg sm:text-xl text-slate-400 max-w-3xl mx-auto mb-4 leading-relaxed text-justify px-2">
+   302→          BinS AI is an AI innovation company powered by BinS Hub. We help organizations discover where AI creates value, then design, build, and scale intelligent agent systems that drive measurable business impact across education, manufacturing, healthcare, and enterprise.
+   303→        </motion.p>
+   304→
+   305→        <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.9, delay: 0.5 }} className="text-base text-[#c0e000]/90 font-semibold mb-10">
+   306→          We don&apos;t just advise on AI. <span className="text-[#a0c000] font-bold">We build it, ship it, and scale it.</span>
+   307→        </motion.p>
+   308→
+   309→        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.9, delay: 0.6 }} className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-20">
+   310→          <motion.div whileHover={{ scale: 1.06, boxShadow: "0 25px 50px rgba(160,192,0,0.3)" }} whileTap={{ scale: 0.95 }}>
+   311→            <Button asChild size="lg" className="bg-gradient-to-r from-[#a0c000] to-[#7a9a00] hover:from-[#c0e000] hover:to-[#a0c000] text-[#04080f] font-bold px-9 py-4 text-base shadow-2xl shadow-[#a0c000]/25 transition-all">
+   312→              <a href="#contact">Start a Project <ArrowRight className="ml-2 w-4 h-4" /></a>
+   313→            </Button>
+   314→          </motion.div>
+   315→          <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
+   316→            <Button asChild variant="outline" size="lg" className="border-white/10 text-slate-300 hover:text-white hover:bg-white/5 hover:border-[#a0c000]/25 px-9 py-4 text-base group">
+   317→              <a href="#agents">Explore AI Agents <ChevronRight className="ml-1 w-4 h-4 group-hover:translate-x-0.5 transition-transform" /></a>
+   318→            </Button>
+   319→          </motion.div>
+   320→        </motion.div>
+   321→
+   322→        <StaggerContainer className="grid grid-cols-2 sm:grid-cols-5 gap-6 sm:gap-4">
+   323→          {stats.map((s) => (
+   324→            <StaggerItem key={s.label} className="text-center">
+   325→              <div className="font-display text-3xl sm:text-4xl font-bold text-white mb-1 text-glow"><CountUp target={s.value} suffix={s.suffix} /></div>
+   326→              <div className="text-xs sm:text-sm text-slate-500 font-medium">{s.label}</div>
+   327→            </StaggerItem>
+   328→          ))}
+   329→        </StaggerContainer>
+   330→      </motion.div>
+   331→
+   332→      <motion.div animate={{ y: [0, 8, 0] }} transition={{ duration: 2.5, repeat: Infinity, ease: "easeInOut" }} className="absolute bottom-8 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2">
+   333→        <span className="text-[10px] text-slate-600 uppercase tracking-[0.2em]">Scroll</span>
+   334→        <div className="w-5 h-8 rounded-full border border-slate-700/50 flex items-start justify-center p-1.5">
+   335→          <motion.div animate={{ y: [0, 8, 0] }} transition={{ duration: 2.5, repeat: Infinity, ease: "easeInOut" }} className="w-1 h-1.5 rounded-full bg-[#a0c000]" />
+   336→        </div>
+   337→      </motion.div>
+   338→    </section>
+   339→  );
+   340→}
+   341→
+   342→function TrustedBySection() {
+   343→  return (
+   344→    <section className="py-10 border-y border-white/[0.03] bg-[#060d18]/50">
+   345→      <div className="max-w-7xl mx-auto px-4">
+   346→        <FadeIn><p className="text-center text-[10px] text-slate-600 uppercase tracking-[0.2em] mb-8">Trusted by teams across education &middot; government &middot; healthcare &middot; enterprise</p></FadeIn>
+   347→        <div className="overflow-hidden relative">
+   348→          <div className="absolute left-0 top-0 bottom-0 w-32 bg-gradient-to-r from-[#060d18] to-transparent z-10" />
+   349→          <div className="absolute right-0 top-0 bottom-0 w-32 bg-gradient-to-l from-[#060d18] to-transparent z-10" />
+   350→          <div className="flex items-center gap-16 animate-marquee whitespace-nowrap">
+   351→            {[...trustedBy, ...trustedBy].map((name, i) => (<span key={i} className="text-slate-600/60 text-sm font-medium flex items-center gap-2"><Building2 className="w-3.5 h-3.5" /> {name}</span>))}
+   352→          </div>
+   353→        </div>
+   354→      </div>
+   355→    </section>
+   356→  );
+   357→}
+   358→
+   359→function AboutSection() {
+   360→  return (
+   361→    <section id="about" className="py-24 sm:py-32 relative overflow-hidden">
+   362→      <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-[#a0c000]/4 rounded-full blur-[140px]" />
+   363→      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
+   364→        <div className="grid lg:grid-cols-2 gap-16 items-center">
+   365→          <FadeIn direction="left">
+   366→            <Badge className="mb-4 border-[#a0c000]/25 text-[#c0e000] bg-[#a0c000]/5 px-3 py-1 text-xs tracking-wider uppercase">About BinS AI</Badge>
+   367→            <h2 className="font-display text-3xl sm:text-4xl font-bold mb-6 leading-tight">Human ambition, <span className="gradient-text">amplified by AI.</span></h2>
+   368→            <p className="text-slate-400 leading-relaxed mb-6 text-justify">Our mission is not to replace humans. It&apos;s to empower them. We started by solving real-world problems with code over 23 years ago. Today, we build intelligent products and human-centered platforms that drive measurable impact across industries spanning Oman, Pakistan, the United Kingdom, and beyond.</p>
+   369→            <p className="text-slate-400 leading-relaxed mb-8 text-justify">With over two decades of experience, BinS Hub has evolved from a traditional IT services company into a full-spectrum AI innovation partner. BinS AI represents our commitment to building the future of intelligent automation for education, manufacturing, healthcare, government, and enterprise clients worldwide.</p>
+   370→            <StaggerContainer className="grid grid-cols-2 gap-4">
+   371→              {["Strategy, agents, data, and the team to run it", "Built with AI, by people fluent in it", "No handoffs, no gaps — end to end", "Measured by impact on real people"].map((text) => (
+   372→                <StaggerItem key={text} className="flex items-start gap-3">
+   373→                  <CheckCircle2 className="w-5 h-5 text-[#a0c000] mt-0.5 flex-shrink-0" />
+   374→                  <span className="text-sm text-slate-300 text-justify">{text}</span>
+   375→                </StaggerItem>
+   376→              ))}
+   377→            </StaggerContainer>
+   378→          </FadeIn>
+   379→
+   380→          <FadeIn direction="right" delay={0.2}>
+   381→            <div className="gradient-border rounded-2xl">
+   382→              <div className="bg-[#0a1120] rounded-2xl p-8 sm:p-10 relative overflow-hidden">
+   383→                <div className="absolute -top-20 -right-20 w-40 h-40 bg-[#a0c000]/5 rounded-full blur-[60px]" />
+   384→                <div className="text-center mb-8 relative">
+   385→                  <p className="text-[#a0c000] text-sm font-semibold mb-3 uppercase tracking-wider">Our Philosophy</p>
+   386→                  <h3 className="font-display text-xl font-bold text-white">Human Intelligence + Artificial Intelligence</h3>
+   387→                  <p className="text-2xl font-display font-bold gradient-text mt-2">= Potential Amplified</p>
+   388→                </div>
+   389→                <div className="space-y-4 relative">
+   390→                  {[
+   391→                    { icon: Lightbulb, label: "The Studio", desc: "We build AI solutions for you — discover, design, build, and scale intelligent agents and systems tailored to your business." },
+   392→                    { icon: Network, label: "The Ecosystem", desc: "We build AI products of our own — proprietary platforms across learning, automation, and growth that prove our capability." },
+   393→                  ].map((item) => (
+   394→                    <motion.div key={item.label} whileHover={{ x: 4, borderColor: "rgba(160,192,0,0.25)" }} className="flex items-start gap-4 p-4 rounded-xl bg-white/[0.02] border border-white/5 transition-all cursor-default">
+   395→                      <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-[#a0c000]/15 to-[#c0e000]/5 flex items-center justify-center flex-shrink-0"><item.icon className="w-5 h-5 text-[#c0e000]" /></div>
+   396→                      <div><h4 className="font-display font-semibold text-sm mb-1 text-white">{item.label}</h4><p className="text-xs text-slate-500 leading-relaxed text-justify">{item.desc}</p></div>
+   397→                    </motion.div>
+   398→                  ))}
+   399→                </div>
+   400→              </div>
+   401→            </div>
+   402→          </FadeIn>
+   403→        </div>
+   404→      </div>
+   405→    </section>
+   406→  );
+   407→}
+   408→
+   409→function ServicesSection() {
+   410→  return (
+   411→    <section id="services" className="py-24 sm:py-32 relative overflow-hidden">
+   412→      <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#a0c000]/[0.015] to-transparent" />
+   413→      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
+   414→        <FadeIn className="text-center mb-16">
+   415→          <Badge className="mb-4 border-[#a0c000]/25 text-[#c0e000] bg-[#a0c000]/5 px-3 py-1 text-xs tracking-wider uppercase">What We Do</Badge>
+   416→          <h2 className="font-display text-3xl sm:text-4xl font-bold mb-4">Your AI partner, <span className="gradient-text">end to end.</span></h2>
+   417→          <p className="text-slate-400 max-w-2xl mx-auto text-justify">From the first question, &ldquo;where does AI even help us?&rdquo;, to a shipped product and the team that runs it. Every engagement is tailored to your reality, not a template.</p>
+   418→        </FadeIn>
+   419→        <StaggerContainer className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+   420→          {services.map((s) => (
+   421→            <StaggerItem key={s.title}>
+   422→              <Card className="card-hover img-card-overlay bg-[#0a1120] border-white/5 h-full group rounded-2xl">
+   423→                <div className="absolute inset-0 z-0"><Image src={s.img} alt={s.title} fill className="object-cover" /></div>
+   424→                <CardContent className="relative z-10 p-6 sm:p-7 flex flex-col h-full min-h-[280px] justify-end">
+   425→                  <div className="mb-4">
+   426→                    <motion.div whileHover={{ rotate: 5, scale: 1.1 }} className="w-12 h-12 rounded-xl bg-[#a0c000]/10 backdrop-blur-md border border-[#a0c000]/15 flex items-center justify-center mb-4 transition-all">
+   427→                      <s.icon className="w-6 h-6 text-[#c0e000]" />
+   428→                    </motion.div>
+   429→                    <h3 className="font-display font-bold text-lg mb-2 text-white group-hover:text-[#c0e000] transition-colors">{s.title}</h3>
+   430→                    <p className="text-sm text-slate-400 leading-relaxed text-justify line-clamp-3">{s.desc}</p>
+   431→                  </div>
+   432→                  <div className="mt-auto pt-3 flex items-center gap-1.5 text-xs text-[#a0c000] opacity-0 group-hover:opacity-100 translate-y-2 group-hover:translate-y-0 transition-all duration-500">
+   433→                    Learn more <ArrowUpRight className="w-3 h-3" />
+   434→                  </div>
+   435→                </CardContent>
+   436→              </Card>
+   437→            </StaggerItem>
+   438→          ))}
+   439→        </StaggerContainer>
+   440→      </div>
+   441→    </section>
+   442→  );
+   443→}
+   444→
+   445→/* ─── AGENT DETAIL POPUP ─── */
+   446→function AgentDetailPopup({ agent, open, onClose }: { agent: Agent | null; open: boolean; onClose: () => void }) {
+   447→  if (!agent) return null;
+   448→  return (
+   449→    <AnimatePresence>
+   450→      {open && (
+   451→        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[100] flex items-center justify-center p-4 agent-dialog-overlay" onClick={onClose}>
+   452→          <motion.div initial={{ opacity: 0, scale: 0.9, y: 30 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 20 }} transition={{ type: "spring", damping: 25, stiffness: 300 }} className="relative bg-[#0a1120] border border-[#a0c000]/15 rounded-2xl max-w-2xl w-full max-h-[85vh] overflow-y-auto shadow-2xl shadow-black/50" onClick={(e) => e.stopPropagation()}>
+   453→            <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#a0c000] via-[#c0e000] to-[#7a9a00] rounded-t-2xl" />
+   454→            <div className="p-6 sm:p-8">
+   455→              <div className="flex items-start justify-between mb-6">
+   456→                <div className="flex items-center gap-3">
+   457→                  <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#a0c000]/15 to-[#c0e000]/5 flex items-center justify-center border border-[#a0c000]/10"><Bot className="w-6 h-6 text-[#c0e000]" /></div>
+   458→                  <div><h3 className="font-display font-bold text-xl text-white">{agent.name}</h3><p className="text-xs text-[#a0c000] font-medium mt-0.5">AI Agent</p></div>
+   459→                </div>
+   460→                <motion.button whileHover={{ scale: 1.1, rotate: 90 }} whileTap={{ scale: 0.9 }} onClick={onClose} className="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 transition-colors"><X size={16} /></motion.button>
+   461→              </div>
+   462→              <p className="text-sm text-slate-300 leading-relaxed text-justify mb-6">{agent.fullDesc}</p>
+   463→              {agent.features && agent.features.length > 0 && (
+   464→                <div className="mb-6">
+   465→                  <h4 className="font-display font-semibold text-sm text-white mb-3 flex items-center gap-2"><Settings className="w-4 h-4 text-[#a0c000]" /> Key Capabilities</h4>
+   466→                  <div className="grid sm:grid-cols-2 gap-2">{agent.features.map((f) => (
+   467→                    <div key={f} className="flex items-center gap-2 text-sm text-slate-400"><div className="w-1.5 h-1.5 rounded-full bg-[#a0c000]" />{f}</div>
+   468→                  ))}</div>
+   469→                </div>
+   470→              )}
+   471→              {agent.tech && agent.tech.length > 0 && (
+   472→                <div>
+   473→                  <h4 className="font-display font-semibold text-sm text-white mb-3 flex items-center gap-2"><Database className="w-4 h-4 text-[#a0c000]" /> Technology Stack</h4>
+   474→                  <div className="flex flex-wrap gap-2">{agent.tech.map((t) => (<Badge key={t} className="bg-[#a0c000]/8 text-[#c0e000] border border-[#a0c000]/15 text-xs">{t}</Badge>))}</div>
+   475→                </div>
+   476→              )}
+   477→              <div className="mt-6 pt-4 border-t border-white/5">
+   478→                <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
+   479→                  <Button asChild className="w-full bg-gradient-to-r from-[#a0c000] to-[#7a9a00] hover:from-[#c0e000] hover:to-[#a0c000] text-[#04080f] font-bold shadow-lg shadow-[#a0c000]/20">
+   480→                    <a href="#contact" onClick={onClose}>Discuss This Agent <ArrowRight className="ml-2 w-4 h-4" /></a>
+   481→                  </Button>
+   482→                </motion.div>
+   483→              </div>
+   484→            </div>
+   485→          </motion.div>
+   486→        </motion.div>
+   487→      )}
+   488→    </AnimatePresence>
+   489→  );
+   490→}
+   491→
+   492→function AgentsSection() {
+   493→  const [activeCategory, setActiveCategory] = useState(0);
+   494→  const [selectedAgent, setSelectedAgent] = useState<Agent | null>(null);
+   495→  const active = agentCategories[activeCategory];
+   496→
+   497→  return (
+   498→    <section id="agents" className="py-24 sm:py-32 relative overflow-hidden">
+   499→      <div className="absolute inset-0 dot-grid opacity-40" />
+   500→      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
+   501→        <FadeIn className="text-center mb-16">
+   502→          <Badge className="mb-4 border-[#a0c000]/25 text-[#c0e000] bg-[#a0c000]/5 px-3 py-1 text-xs tracking-wider uppercase">AI Agent Portfolio</Badge>
+   503→          <h2 className="font-display text-3xl sm:text-4xl font-bold mb-4">AI solutions for <span className="gradient-text">every industry.</span></h2>
+   504→          <p className="text-slate-400 max-w-2xl mx-auto text-justify">Explore our portfolio of intelligent agents built for real business challenges. Click any agent to see full details, capabilities, and the technology stack behind it.</p>
+   505→        </FadeIn>
+   506→
+   507→        <FadeIn delay={0.2}>
+   508→          <div className="flex flex-wrap justify-center gap-2 mb-12">
+   509→            {agentCategories.map((cat, i) => (
+   510→              <motion.button key={i} onClick={() => setActiveCategory(i)} whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} className={`flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-medium transition-all duration-300 cursor-pointer ${activeCategory === i ? `bg-gradient-to-r ${cat.gradient} text-[#04080f] shadow-lg shadow-[#a0c000]/20` : "bg-white/5 text-slate-400 hover:text-white hover:bg-white/10 border border-white/5"}`}>
+   511→                <cat.icon className="w-4 h-4" /><span className="hidden sm:inline">{cat.title}</span>
+   512→              </motion.button>
+   513→            ))}
+   514→          </div>
+   515→        </FadeIn>
+   516→
+   517→        <div className="grid lg:grid-cols-5 gap-8">
+   518→          <div className="lg:col-span-2">
+   519→            <AnimatePresence mode="wait">
+   520→              <motion.div key={activeCategory} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} transition={{ duration: 0.3 }} className="sticky top-28">
+   521→                <div className="relative rounded-2xl overflow-hidden mb-4">
+   522→                  <Image src={active.img} alt={active.title} width={400} height={200} className="w-full h-40 object-cover" />
+   523→                  <div className="absolute inset-0 bg-gradient-to-t from-[#0a1120] via-[#0a1120]/50 to-transparent" />
+   524→                  <div className="absolute bottom-3 left-4 flex items-center gap-3">
+   525→                    <motion.div whileHover={{ rotate: 10 }} className={`w-11 h-11 rounded-xl bg-gradient-to-br ${active.gradient} flex items-center justify-center shadow-lg`}><active.icon className="w-5 h-5 text-[#04080f]" /></motion.div>
+   526→                    <Badge className="bg-[#04080f]/60 backdrop-blur text-[#c0e000] text-xs border border-[#a0c000]/20">{active.tag}</Badge>
+   527→                  </div>
+   528→                </div>
+   529→                <h3 className="font-display text-2xl font-bold mb-3 text-white">{active.title}</h3>
+   530→                <p className="text-slate-400 leading-relaxed text-sm text-justify">{active.desc}</p>
+   531→              </motion.div>
+   532→            </AnimatePresence>
+   533→          </div>
+   534→
+   535→          <div className="lg:col-span-3">
+   536→            <AnimatePresence mode="wait">
+   537→              <motion.div key={activeCategory} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.3 }} className="grid sm:grid-cols-2 gap-4">
+   538→                {active.agents.map((agent, i) => (
+   539→                  <motion.div key={agent.name} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: i * 0.06 }}>
+   540→                    <Card className="card-hover bg-[#0a1120] border-white/5 h-full group cursor-pointer" onClick={() => setSelectedAgent(agent)}>
+   541→                      <CardContent className="p-5 flex flex-col h-full">
+   542→                        <div className="flex items-start gap-3 mb-3">
+   543→                          <motion.div whileHover={{ rotate: 10, scale: 1.15 }} className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#a0c000]/12 to-[#c0e000]/5 flex items-center justify-center flex-shrink-0 border border-[#a0c000]/8"><Bot className="w-5 h-5 text-[#c0e000]" /></motion.div>
+   544→                          <div className="min-w-0 flex-1">
+   545→                            <h4 className="font-display font-semibold text-sm text-white group-hover:text-[#c0e000] transition-colors leading-snug">{agent.name}</h4>
+   546→                          </div>
+   547→                          <Eye className="w-4 h-4 text-slate-600 group-hover:text-[#a0c000] transition-colors flex-shrink-0 mt-1" />
+   548→                        </div>
+   549→                        <p className="text-xs text-slate-500 leading-relaxed text-justify flex-1">{agent.shortDesc}</p>
+   550→                        <div className="mt-3 pt-3 border-t border-white/5 flex items-center justify-between">
+   551→                          <span className="text-[10px] text-[#a0c000] font-medium">Click for details</span>
+   552→                          <ArrowUpRight className="w-3.5 h-3.5 text-slate-600 group-hover:text-[#a0c000] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
+   553→                        </div>
+   554→                      </CardContent>
+   555→                    </Card>
+   556→                  </motion.div>
+   557→                ))}
+   558→              </motion.div>
+   559→            </AnimatePresence>
+   560→            <FadeIn delay={0.4} className="mt-8 text-center">
+   561→              <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
+   562→                <Button asChild variant="outline" className="border-[#a0c000]/25 text-[#c0e000] hover:bg-[#a0c000]/10 hover:text-[#c0e000] group"><a href="#contact">Discuss Custom Agents <ChevronRight className="ml-1 w-4 h-4 group-hover:translate-x-0.5 transition-transform" /></a></Button>
+   563→              </motion.div>
+   564→            </FadeIn>
+   565→          </div>
+   566→        </div>
+   567→      </div>
+   568→
+   569→      <AgentDetailPopup agent={selectedAgent} open={!!selectedAgent} onClose={() => setSelectedAgent(null)} />
+   570→    </section>
+   571→  );
+   572→}
+   573→
+   574→function ProcessSection() {
+   575→  return (
+   576→    <section id="process" className="py-24 sm:py-32 relative overflow-hidden">
+   577→      <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#a0c000]/[0.015] to-transparent" />
+   578→      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
+   579→        <FadeIn className="text-center mb-16">
+   580→          <Badge className="mb-4 border-[#a0c000]/25 text-[#c0e000] bg-[#a0c000]/5 px-3 py-1 text-xs tracking-wider uppercase">How We Work</Badge>
+   581→          <h2 className="font-display text-3xl sm:text-4xl font-bold mb-4">From &ldquo;where does AI even fit?&rdquo; <span className="gradient-text">to a team that owns it.</span></h2>
+   582→          <p className="text-slate-400 max-w-2xl mx-auto text-justify">Most organizations can&apos;t yet see where AI changes their business. We start exactly there, and stay until your people can run it themselves.</p>
+   583→        </FadeIn>
+   584→        <div className="relative">
+   585→          <div className="hidden lg:block absolute top-12 left-[10%] right-[10%] h-px bg-gradient-to-r from-transparent via-[#a0c000]/15 to-transparent" />
+   586→          <StaggerContainer className="grid sm:grid-cols-2 lg:grid-cols-5 gap-6">
+   587→            {processSteps.map((step) => (
+   588→              <StaggerItem key={step.num}>
+   589→                <motion.div whileHover={{ y: -8 }} className="relative group cursor-default">
+   590→                  <div className={`text-6xl font-display font-bold text-white/[0.03] group-hover:text-[#a0c000]/8 transition-colors duration-500 mb-3`}>{step.num}</div>
+   591→                  <motion.div whileHover={{ rotate: 5, scale: 1.1 }} className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#a0c000]/12 to-[#c0e000]/5 flex items-center justify-center mb-4 group-hover:shadow-lg group-hover:shadow-[#a0c000]/10 transition-all border border-[#a0c000]/8"><step.icon className="w-5 h-5 text-[#c0e000]" /></motion.div>
+   592→                  <h3 className="font-display font-bold text-base mb-2 text-white">{step.title}</h3>
+   593→                  <p className="text-xs text-slate-500 leading-relaxed text-justify">{step.desc}</p>
+   594→                </motion.div>
+   595→              </StaggerItem>
+   596→            ))}
+   597→          </StaggerContainer>
+   598→        </div>
+   599→      </div>
+   600→    </section>
+   601→  );
+   602→}
+   603→
+   604→function DeliveryModelSection() {
+   605→  return (
+   606→    <section className="py-24 sm:py-32 relative overflow-hidden">
+   607→      <div className="absolute bottom-0 left-0 w-[500px] h-[500px] bg-[#a0c000]/4 rounded-full blur-[140px]" />
+   608→      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
+   609→        <FadeIn className="text-center mb-16">
+   610→          <Badge className="mb-4 border-[#a0c000]/25 text-[#c0e000] bg-[#a0c000]/5 px-3 py-1 text-xs tracking-wider uppercase">Delivery Model</Badge>
+   611→          <h2 className="font-display text-3xl sm:text-4xl font-bold mb-4">Your AI-native team, <span className="gradient-text">human and agent.</span></h2>
+   612→          <p className="text-slate-400 max-w-2xl mx-auto text-justify">The way AI gets built has changed. We don&apos;t staff traditional headcount. We deploy AI-fluent people and trained AI agents, working side by side for maximum efficiency.</p>
+   613→        </FadeIn>
+   614→        <StaggerContainer className="grid md:grid-cols-3 gap-8">
+   615→          {[
+   616→            { icon: Users, title: "AI-Fluent Engineers", desc: "Experienced developers who think in terms of agents, workflows, and automation first. They build with AI tools and understand how to architect intelligent systems that scale.", tech: "Human expertise" },
+   617→            { icon: Bot, title: "Trained AI Agents", desc: "Pre-built and custom-trained AI agents that handle repetitive tasks, data processing, customer interactions, and complex decision-making at scale with precision.", tech: "Artificial intelligence" },
+   618→            { icon: Workflow, title: "Working Side by Side", desc: "The combination of human creativity and AI efficiency. Our delivery model ensures faster development cycles, higher quality outputs, and continuous improvement.", tech: "Human + AI" },
+   619→          ].map((item) => (
+   620→            <StaggerItem key={item.title}>
+   621→              <Card className="card-hover bg-[#0a1120] border-white/5 text-center h-full group rounded-2xl">
+   622→                <CardContent className="p-8">
+   623→                  <motion.div whileHover={{ rotate: 10, scale: 1.1 }} className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#a0c000]/12 to-[#c0e000]/5 flex items-center justify-center mx-auto mb-6 group-hover:shadow-xl group-hover:shadow-[#a0c000]/10 transition-all border border-[#a0c000]/8"><item.icon className="w-8 h-8 text-[#c0e000]" /></motion.div>
+   624→                  <Badge className="bg-[#a0c000]/8 text-[#c0e000] text-xs border border-[#a0c000]/15 mb-4">{item.tech}</Badge>
+   625→                  <h3 className="font-display font-bold text-lg mb-3 text-white">{item.title}</h3>
+   626→                  <p className="text-sm text-slate-400 leading-relaxed text-justify">{item.desc}</p>
+   627→                </CardContent>
+   628→              </Card>
+   629→            </StaggerItem>
+   630→          ))}
+   631→        </StaggerContainer>
+   632→        <FadeIn delay={0.3} className="mt-16 text-center">
+   633→          <p className="text-[10px] text-slate-600 uppercase tracking-[0.2em] mb-6">Built with industry-leading tools</p>
+   634→          <div className="flex flex-wrap justify-center gap-3">
+   635→            {techStack.map((t) => (<motion.div key={t} whileHover={{ scale: 1.1, y: -2 }}><Badge variant="outline" className="border-white/8 text-slate-400 bg-white/[0.02] px-4 py-1.5 text-xs hover:border-[#a0c000]/25 hover:text-[#c0e000] transition-colors cursor-default">{t}</Badge></motion.div>))}
+   636→          </div>
+   637→        </FadeIn>
+   638→      </div>
+   639→    </section>
+   640→  );
+   641→}
+   642→
+   643→function TestimonialsSection() {
+   644→  return (
+   645→    <section className="py-24 sm:py-32 relative overflow-hidden">
+   646→      <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#a0c000]/[0.01] to-transparent" />
+   647→      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
+   648→        <FadeIn className="text-center mb-16">
+   649→          <Badge className="mb-4 border-[#a0c000]/25 text-[#c0e000] bg-[#a0c000]/5 px-3 py-1 text-xs tracking-wider uppercase">Client Stories</Badge>
+   650→          <h2 className="font-display text-3xl sm:text-4xl font-bold mb-4">Don&apos;t just take <span className="gradient-text">our word for it.</span></h2>
+   651→        </FadeIn>
+   652→        <StaggerContainer className="grid md:grid-cols-2 gap-6">
+   653→          {testimonials.map((t, i) => (
+   654→            <StaggerItem key={i}>
+   655→              <Card className="card-hover bg-[#0a1120] border-white/5 h-full group rounded-2xl">
+   656→                <CardContent className="p-6 sm:p-8">
+   657→                  <div className="flex gap-1 mb-4">{Array.from({ length: t.stars }).map((_, j) => (<Star key={j} className="w-4 h-4 fill-yellow-500 text-yellow-500" />))}</div>
+   658→                  <p className="text-sm text-slate-300 leading-relaxed mb-6 italic text-justify">&ldquo;{t.text}&rdquo;</p>
+   659→                  <div className="flex items-center gap-3">
+   660→                    <motion.div whileHover={{ scale: 1.1 }} className="w-10 h-10 rounded-full bg-gradient-to-br from-[#a0c000]/15 to-[#c0e000]/5 flex items-center justify-center border border-[#a0c000]/10"><Users className="w-5 h-5 text-[#c0e000]" /></motion.div>
+   661→                    <div><p className="text-sm font-semibold text-white">{t.name}</p><p className="text-xs text-slate-500">{t.org}</p></div>
+   662→                  </div>
+   663→                </CardContent>
+   664→              </Card>
+   665→            </StaggerItem>
+   666→          ))}
+   667→        </StaggerContainer>
+   668→      </div>
+   669→    </section>
+   670→  );
+   671→}
+   672→
+   673→function WhyUsSection() {
+   674→  return (
+   675→    <section className="py-24 sm:py-32 relative overflow-hidden">
+   676→      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
+   677→        <FadeIn className="text-center mb-16">
+   678→          <Badge className="mb-4 border-[#a0c000]/25 text-[#c0e000] bg-[#a0c000]/5 px-3 py-1 text-xs tracking-wider uppercase">Why BinS AI</Badge>
+   679→          <h2 className="font-display text-3xl sm:text-4xl font-bold mb-4">A partner most firms <span className="gradient-text">can&apos;t claim to be.</span></h2>
+   680→        </FadeIn>
+   681→        <StaggerContainer className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+   682→          {whyUs.map((item) => (
+   683→            <StaggerItem key={item.title}>
+   684→              <motion.div whileHover={{ x: 4, borderColor: "rgba(160,192,0,0.2)" }} className="flex items-start gap-4 p-5 rounded-xl bg-[#0a1120] border border-white/5 transition-all cursor-default group">
+   685→                <motion.div whileHover={{ rotate: 8, scale: 1.1 }} className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#a0c000]/12 to-[#c0e000]/5 flex items-center justify-center flex-shrink-0 group-hover:shadow-lg group-hover:shadow-[#a0c000]/10 transition-all border border-[#a0c000]/8"><item.icon className="w-5 h-5 text-[#c0e000]" /></motion.div>
+   686→                <div><h3 className="font-display font-bold text-sm mb-1 text-white">{item.title}</h3><p className="text-xs text-slate-500 leading-relaxed text-justify">{item.desc}</p></div>
+   687→              </motion.div>
+   688→            </StaggerItem>
+   689→          ))}
+   690→        </StaggerContainer>
+   691→      </div>
+   692→    </section>
+   693→  );
+   694→}
+   695→
+   696→function CTASection() {
+   697→  return (
+   698→    <section id="contact" className="py-24 sm:py-32 relative overflow-hidden">
+   699→      <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#a0c000]/4 to-transparent" />
+   700→      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[700px] bg-[#a0c000]/6 rounded-full blur-[160px]" />
+   701→      <div className="absolute top-1/2 left-1/4 w-[300px] h-[300px] bg-[#c0e000]/4 rounded-full blur-[100px] orb-2" />
+   702→      <div className="relative z-10 max-w-4xl mx-auto px-4 text-center">
+   703→        <FadeIn>
+   704→          <Badge className="mb-4 border-[#a0c000]/25 text-[#c0e000] bg-[#a0c000]/5 px-3 py-1 text-xs tracking-wider uppercase">Start Building</Badge>
+   705→          <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold mb-6 leading-tight">We don&apos;t just advise on AI. <span className="gradient-text">We build it, ship it, and scale it.</span></h2>
+   706→          <p className="text-lg text-slate-400 max-w-2xl mx-auto mb-10 leading-relaxed text-justify">Whether you&apos;re an enterprise, a startup, or a government organization — let&apos;s build your part of the future with intelligent AI agents that deliver measurable business impact.</p>
+   707→        </FadeIn>
+   708→        <FadeIn delay={0.2} className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-16">
+   709→          <motion.div whileHover={{ scale: 1.06, boxShadow: "0 25px 50px rgba(160,192,0,0.3)" }} whileTap={{ scale: 0.95 }}>
+   710→            <Button asChild size="lg" className="bg-gradient-to-r from-[#a0c000] to-[#7a9a00] hover:from-[#c0e000] hover:to-[#a0c000] text-[#04080f] font-bold px-8 py-3.5 text-base shadow-2xl shadow-[#a0c000]/25"><a href="mailto:info@binshub.com"><Mail className="mr-2 w-4 h-4" /> Email Us</a></Button>
+   711→          </motion.div>
+   712→          <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
+   713→            <Button asChild variant="outline" size="lg" className="border-white/10 text-slate-300 hover:text-white hover:bg-white/5 hover:border-[#a0c000]/25 px-8 py-3.5 text-base"><a href="tel:+96895371076"><Phone className="mr-2 w-4 h-4" /> +968 953 71076</a></Button>
+   714→          </motion.div>
+   715→        </FadeIn>
+   716→        <StaggerContainer className="grid sm:grid-cols-3 gap-6">
+   717→          {[
+   718→            { title: "For Enterprises & Governments", desc: "Build, modernize, and scale AI with a partner who has actually shipped products, not just advised.", cta: "Talk to us" },
+   719→            { title: "For Founders & Startups", desc: "Grow with our AI agent solutions — automation, intelligence, and scalability from day one.", cta: "Explore Solutions" },
+   720→            { title: "For Partners & Investors", desc: "Back a company with services strength and proven AI delivery across multiple industries.", cta: "Get in Touch" },
+   721→          ].map((item) => (
+   722→            <StaggerItem key={item.title}>
+   723→              <Card className="card-hover bg-[#0a1120] border-white/5 text-left h-full group rounded-2xl">
+   724→                <CardContent className="p-6">
+   725→                  <h3 className="font-display font-bold text-sm mb-2 text-white">{item.title}</h3>
+   726→                  <p className="text-xs text-slate-500 leading-relaxed mb-4 text-justify">{item.desc}</p>
+   727→                  <span className="text-xs text-[#a0c000] font-medium flex items-center gap-1 group-hover:gap-2 transition-all">{item.cta} <ChevronRight className="w-3 h-3" /></span>
+   728→                </CardContent>
+   729→              </Card>
+   730→            </StaggerItem>
+   731→          ))}
+   732→        </StaggerContainer>
+   733→      </div>
+   734→    </section>
+   735→  );
+   736→}
+   737→
+   738→function GoToTopButton() {
+   739→  const [visible, setVisible] = useState(false);
+   740→  useEffect(() => {
+   741→    const onScroll = () => setVisible(window.scrollY > 600);
+   742→    window.addEventListener("scroll", onScroll);
+   743→    return () => window.removeEventListener("scroll", onScroll);
+   744→  }, []);
+   745→  return (
+   746→    <AnimatePresence>
+   747→      {visible && (
+   748→        <motion.button initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 20 }} whileHover={{ scale: 1.1, boxShadow: "0 10px 30px rgba(160,192,0,0.3)" }} whileTap={{ scale: 0.9 }} onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} className="fixed bottom-6 right-6 z-50 w-12 h-12 rounded-full bg-gradient-to-br from-[#a0c000] to-[#7a9a00] text-[#04080f] flex items-center justify-center shadow-2xl shadow-[#a0c000]/30 gotop-bounce">
+   749→        <ArrowUp className="w-5 h-5" />
+   750→      </motion.button>
+   751→      )}
+   752→    </AnimatePresence>
+   753→  );
+   754→}
+   755→
+   756→function Footer() {
+   757→  const [email] = useState("info@binshub.com");
+   758→  return (
+   759→    <footer className="relative border-t border-white/[0.03]">
+   760→      {/* Top CTA bar */}
+   761→      <div className="bg-gradient-to-r from-[#a0c000]/8 via-[#a0c000]/4 to-[#a0c000]/8 border-b border-[#a0c000]/8">
+   762→        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col sm:flex-row items-center justify-between gap-4">
+   763→          <div>
+   764→            <h4 className="font-display font-bold text-white text-lg">Ready to build with AI?</h4>
+   765→            <p className="text-sm text-slate-400 mt-1">Let&apos;s discuss how intelligent agents can transform your organization.</p>
+   766→          </div>
+   767→          <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
+   768→            <Button asChild className="bg-gradient-to-r from-[#a0c000] to-[#7a9a00] hover:from-[#c0e000] hover:to-[#a0c000] text-[#04080f] font-bold px-8 shadow-lg shadow-[#a0c000]/20"><a href="mailto:info@binshub.com">Get in Touch <ArrowRight className="ml-2 w-4 h-4" /></a></Button>
+   769→          </motion.div>
+   770→        </div>
+   771→      </div>
+   772→
+   773→      <div className="bg-[#060d18]">
+   774→        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+   775→          <div className="grid sm:grid-cols-2 lg:grid-cols-12 gap-12 lg:gap-8">
+   776→            {/* Brand - 4 cols */}
+   777→            <div className="lg:col-span-4">
+   778→              <div className="flex items-center gap-3 mb-5">
+   779→                <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#a0c000] to-[#7a9a00] flex items-center justify-center overflow-hidden shadow-lg shadow-[#a0c000]/20"><Image src="/images/bins-logo_ai.png" alt="BinS" width={28} height={28} /></div>
+   780→                <div><span className="font-display font-bold text-lg text-white">BinS AI</span><p className="text-[9px] text-[#a0c000] tracking-[0.15em] uppercase">by BinS Hub</p></div>
+   781→              </div>
+   782→              <p className="text-sm text-slate-500 leading-relaxed mb-5 text-justify">Building intelligent ecosystems that empower individuals, transform organizations, and shape tomorrow. A division of BinS Hub with 23+ years of trusted IT innovation.</p>
+   783→              <div className="flex gap-3">
+   784→                {[{ icon: Mail, href: `mailto:${email}`, label: email }, { icon: Phone, href: "tel:+96895371076", label: "+968 953 71076" }].map((c) => (
+   785→                  <a key={c.label} href={c.href} className="flex items-center gap-2 text-xs text-slate-500 hover:text-[#c0e000] transition-colors"><c.icon className="w-3.5 h-3.5" />{c.label}</a>
+   786→                ))}
+   787→              </div>
+   788→            </div>
+   789→
+   790→            {/* Solutions - 2 cols */}
+   791→            <div className="lg:col-span-2">
+   792→              <h4 className="font-display font-bold text-xs text-white uppercase tracking-wider mb-5">AI Solutions</h4>
+   793→              <ul className="space-y-3">{["Education AI", "Manufacturing AI", "Healthcare AI", "Conversational AI", "Legal Tech AI", "E-Commerce AI"].map((item) => (<li key={item}><a href="#agents" className="text-sm text-slate-500 hover:text-[#c0e000] transition-colors flex items-center gap-1.5 group"><span className="w-1 h-1 rounded-full bg-[#a0c000]/40 group-hover:bg-[#a0c000] transition-colors" />{item}</a></li>))}</ul>
+   794→            </div>
+   795→
+   796→            {/* Company - 2 cols */}
+   797→            <div className="lg:col-span-2">
+   798→              <h4 className="font-display font-bold text-xs text-white uppercase tracking-wider mb-5">Company</h4>
+   799→              <ul className="space-y-3">{[{ l: "About BinS AI", h: "#about" }, { l: "Our Services", h: "#services" }, { l: "How We Work", h: "#process" }, { l: "Client Stories", h: "#" }, { l: "Contact Us", h: "#contact" }, { l: "BinS Hub", h: "https://binshub.com", ext: true }].map((item) => (
+   800→                <li key={item.l}><a href={item.h} {...(item.ext ? { target: "_blank", rel: "noopener noreferrer" } : {})} className="text-sm text-slate-500 hover:text-[#c0e000] transition-colors flex items-center gap-1.5 group"><span className="w-1 h-1 rounded-full bg-[#a0c000]/40 group-hover:bg-[#a0c000] transition-colors" />{item.l}</a></li>
+   801→              ))}</ul>
+   802→            </div>
+   803→
+   804→            {/* Offices - 4 cols */}
+   805→            <div className="lg:col-span-4">
+   806→              <h4 className="font-display font-bold text-xs text-white uppercase tracking-wider mb-5">Global Offices</h4>
+   807→              <div className="grid grid-cols-1 gap-4">
+   808→                {[
+   809→                  { city: "United Kingdom", addr: "2 Fairfax House, 201 Hornsey Road, London, N7 6RA", phone: "+447 8541 35407" },
+   810→                  { city: "Oman", addr: "Salalah, Sultanate of Oman", phone: "+968 953 71076" },
+   811→                  { city: "Pakistan", addr: "Rawalpindi, Pakistan", phone: "+92 317 317 6789" },
+   812→                ].map((o) => (
+   813→                  <div key={o.city} className="p-3 rounded-lg bg-white/[0.02] border border-white/[0.03] hover:border-[#a0c000]/15 transition-colors">
+   814→                    <p className="text-xs font-bold text-[#c0e000] mb-0.5">{o.city}</p>
+   815→                    <p className="text-[11px] text-slate-600 leading-relaxed">{o.addr}</p>
+   816→                    <a href={`tel:${o.phone.replace(/\s/g, "")}`} className="text-[11px] text-slate-500 hover:text-[#c0e000] transition-colors">{o.phone}</a>
+   817→                  </div>
+   818→                ))}
+   819→              </div>
+   820→            </div>
+   821→          </div>
+   822→        </div>
+   823→
+   824→        {/* Bottom bar */}
+   825→        <div className="border-t border-white/[0.03]">
+   826→          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-3">
+   827→            <p className="text-[11px] text-slate-600">© {new Date().getFullYear()} BinS AI — A division of BinS Hub. All rights reserved.</p>
+   828→            <div className="flex items-center gap-5">
+   829→              <a href="https://binshub.com" target="_blank" rel="noopener noreferrer" className="text-[11px] text-slate-600 hover:text-[#c0e000] transition-colors flex items-center gap-1">binshub.com <ExternalLink className="w-3 h-3" /></a>
+   830→              <a href="#hero" className="text-[11px] text-slate-600 hover:text-[#c0e000] transition-colors">Back to top ↑</a>
+   831→            </div>
+   832→          </div>
+   833→        </div>
+   834→      </div>
+   835→    </footer>
+   836→  );
+   837→}
+   838→
+   839→/* ═══════════ PAGE ═══════════ */
+   840→
+   841→export default function Home() {
+   842→  return (
+   843→    <div className="min-h-screen flex flex-col">
+   844→      <Navbar />
+   845→      <main className="flex-1">
+   846→        <HeroSection />
+   847→        <TrustedBySection />
+   848→        <AboutSection />
+   849→        <ServicesSection />
+   850→        <AgentsSection />
+   851→        <ProcessSection />
+   852→        <DeliveryModelSection />
+   853→        <TestimonialsSection />
+   854→        <WhyUsSection />
+   855→        <CTASection />
+   856→      </main>
+   857→      <Footer />
+   858→      <GoToTopButton />
+   859→    </div>
+   860→  );
+   861→}
+   862→

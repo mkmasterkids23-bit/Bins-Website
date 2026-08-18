@@ -86,8 +86,6 @@ body {
 
 .font-display { font-family: var(--font-display), system-ui, sans-serif; }
 
-.text-justify { text-align: justify; }
-
 /* ─── BRAND GRADIENT TEXT ─── */
 .gradient-text {
   background: linear-gradient(135deg, #c0e000 0%, #a0c000 50%, #7a9a00 100%);
