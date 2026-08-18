@@ -1,0 +1,1229 @@
+     1→"use client";
+     2→
+     3→import { useEffect, useRef, useState } from "react";
+     4→import {
+     5→  Bot,
+     6→  Brain,
+     7→  Cpu,
+     8→  ArrowRight,
+     9→  CheckCircle2,
+    10→  ChevronRight,
+    11→  Factory,
+    12→  GraduationCap,
+    13→  Mail,
+    14→  MessageSquare,
+    15→  Phone,
+    16→  Zap,
+    17→  Shield,
+    18→  BarChart3,
+    19→  Code2,
+    20→  Globe,
+    21→  Users,
+    22→  Workflow,
+    23→  Sparkles,
+    24→  Database,
+    25→  FileText,
+    26→  RefreshCw,
+    27→  Search,
+    28→  Send,
+    29→  Menu,
+    30→  X,
+    31→  Star,
+    32→  Building2,
+    33→  Stethoscope,
+    34→  Scale,
+    35→  ShoppingCart,
+    36→  TrendingUp,
+    37→  Lightbulb,
+    38→  Target,
+    39→  Layers,
+    40→  Network,
+    41→} from "lucide-react";
+    42→import { Button } from "@/components/ui/button";
+    43→import { Card, CardContent } from "@/components/ui/card";
+    44→import { Badge } from "@/components/ui/badge";
+    45→
+    46→/* ─── DATA ─── */
+    47→
+    48→const stats = [
+    49→  { value: "23+", label: "Years of Innovation" },
+    50→  { value: "80+", label: "Organizations Served" },
+    51→  { value: "15+", label: "Indries Transformed" },
+    52→  { value: "50+", label: "AI Agents Built" },
+    53→  { value: "100+", label: "Products Shipped" },
+    54→];
+    55→
+    56→const services = [
+    57→  {
+    58→    icon: Brain,
+    59→    title: "AI Strategy & Consulting",
+    60→    desc: "We find where AI creates value, with a clear roadmap, governance, and ROI you can defend. Our team analyzes your current operations and identifies the highest-impact automation opportunities tailored to your industry.",
+    61→  },
+    62→  {
+    63→    icon: Bot,
+    64→    title: "AI Agents & Automation",
+    65→    desc: "Intelligent agents and workflows that erase manual work and unlock speed. We design autonomous AI agents that handle complex business processes, from customer support to data analysis, operating 24/7 with precision.",
+    66→  },
+    67→  {
+    68→    icon: MessageSquare,
+    69→    title: "Conversational AI & NLP",
+    70→    desc: "Solutions for chat, search, content, and language understanding at scale. Our conversational AI systems understand context, sentiment, and intent to deliver human-like interactions across all channels.",
+    71→  },
+    72→  {
+    73→    icon: BarChart3,
+    74→    title: "Data & Predictive Intelligence",
+    75→    desc: "Data pipelines and forecasting systems that turn signals into decisions. We build end-to-end data infrastructure that feeds your AI agents with clean, real-time information for smarter business outcomes.",
+    76→  },
+    77→  {
+    78→    icon: Code2,
+    79→    title: "AI Product Development",
+    80→    desc: "We design and ship intelligent products end to end: web, mobile, and cloud, built to scale. From concept to production, our AI-native development process ensures your product is future-ready.",
+    81→  },
+    82→  {
+    83→    icon: Users,
+    84→    title: "Dedicated Teams & Augmentation",
+    85→    desc: "Embed vetted, AI-fluent engineers, and trained AI agents, straight into your team. We provide the talent and intelligence infrastructure your organization needs to accelerate its AI transformation.",
+    86→  },
+    87→];
+    88→
+    89→const agentCategories = [
+    90→  {
+    91→    icon: GraduationCap,
+    92→    title: "Education AI Agents",
+    93→    tag: "Education",
+    94→    desc: "AI-powered learning assistants, automated grading systems, student helpdesk bots, and intelligent tutoring agents that transform the educational experience for institutions and students alike.",
+    95→    agents: [
+    96→      "AI Student Helpdesk Agent",
+    97→      "Automated Assignment Grading",
+    98→      "Intelligent Tutoring System",
+    99→      "Course Recommendation Engine",
+   100→      "Student Performance Analytics",
+   101→      "AI-Powered LMS Assistant",
+   102→    ],
+   103→  },
+   104→  {
+   105→    icon: Factory,
+   106→    title: "Manufacturing AI Agents",
+   107→    tag: "Manufacturing",
+   108→    desc: "Predictive maintenance agents, quality control automation, supply chain optimization, and production monitoring systems that drive efficiency and reduce downtime across manufacturing operations.",
+   109→    agents: [
+   110→      "Predictive Maintenance Agent",
+   111→      "Quality Inspection Automation",
+   112→      "Supply Chain Optimizer",
+   113→      "Production Monitoring Agent",
+   114→      "Inventory Forecasting System",
+   115→      "Safety Compliance Monitor",
+   116→    ],
+   117→  },
+   118→  {
+   119→    icon: Stethoscope,
+   120→    title: "AI Healthcare",
+   121→    tag: "Healthcare",
+   122→    desc: "Virtual healthcare assistants, patient triage systems, medical document analysis, and appointment scheduling agents that improve patient care while reducing administrative burden on healthcare providers.",
+   123→    agents: [
+   124→      "Patient Triage Agent",
+   125→      "Medical Document Analyzer",
+   126→      "Appointment Scheduling Bot",
+   127→      "Healthcare Data Pipeline",
+   128→      "Telemedicine Assistant",
+   129→      "Prescription Verification Agent",
+   130→    ],
+   131→  },
+   132→  {
+   133→    icon: MessageSquare,
+   134→    title: "Conversational Chatbots",
+   135→    tag: "Chatbots",
+   136→    desc: "GPT-powered conversational agents for customer support, sales assistance, internal knowledge bases, and multi-channel communication that deliver instant, accurate responses around the clock.",
+   137→    agents: [
+   138→      "Customer Support Chatbot",
+   139→      "Sales Qualification Agent",
+   140→      "Internal Knowledge Base Bot",
+   141→      "Multi-Channel Support Agent",
+   142→      "Lead Generation Chatbot",
+   143→      "FAQ Automation Agent",
+   144→    ],
+   145→  },
+   146→  {
+   147→    icon: Scale,
+   148→    title: "Law & Legal Tech",
+   149→    tag: "Legal",
+   150→    desc: "Legal document analysis, contract review automation, compliance monitoring, and case management agents that streamline legal operations and reduce risk for law firms and corporate legal departments.",
+   151→    agents: [
+   152→      "Legal Contract Analyzer",
+   153→      "Compliance Monitoring Agent",
+   154→      "Case Research Assistant",
+   155→      "Document Drafting Agent",
+   156→      "Regulatory Compliance Bot",
+   157→      "Legal Knowledge Base",
+   158→    ],
+   159→  },
+   160→  {
+   161→    icon: ShoppingCart,
+   162→    title: "E-Commerce & Sales AI",
+   163→    tag: "E-Commerce",
+   164→    desc: "Product recommendation engines, dynamic pricing agents, customer behavior analytics, and automated marketing workflows that increase conversion rates and drive revenue growth for online businesses.",
+   165→    agents: [
+   166→      "Product Recommendation Engine",
+   167→      "Dynamic Pricing Agent",
+   168→      "Customer Behavior Analyzer",
+   169→      "Abandoned Cart Recovery Bot",
+   170→      "Sales Pipeline Automation",
+   171→      "Market Intelligence Agent",
+   172→    ],
+   173→  },
+   174→];
+   175→
+   176→const processSteps = [
+   177→  {
+   178→    num: "01",
+   179→    title: "Identify",
+   180→    desc: "We surface the highest value AI opportunities, the ones you cannot see yet. Through deep analysis of your operations, data flows, and industry trends, we uncover automation potential that delivers real business impact.",
+   181→  },
+   182→  {
+   183→    num: "02",
+   184→    title: "Design",
+   185→    desc: "We architect the solution around your reality, not a template. Every AI agent is custom-designed to integrate seamlessly with your existing systems, workflows, and business objectives.",
+   186→  },
+   187→  {
+   188→    num: "03",
+   189→    title: "Build",
+   190→    desc: "We build it AI-natively, by people who build with AI. Our development team uses cutting-edge tools and frameworks like n8n, LangChain, and custom LLM integrations to create robust, scalable agent systems.",
+   191→  },
+   192→  {
+   193→    num: "04",
+   194→    title: "Implement",
+   195→    desc: "We put it to work, deployed into real operations and measured. Our deployment process ensures smooth integration, thorough testing, and performance monitoring from day one.",
+   196→  },
+   197→  {
+   198→    num: "05",
+   199→    title: "Enable",
+   200→    desc: "We train your people to own it, so value compounds after we leave. Comprehensive documentation, training sessions, and ongoing support ensure your team can operate and evolve the AI systems independently.",
+   201→  },
+   202→];
+   203→
+   204→const whyUs = [
+   205→  {
+   206→    icon: TrendingUp,
+   207→    title: "Two Decades of Delivery",
+   208→    desc: "23+ years, 80+ organizations, and 100+ products shipped across 15+ industries. Our track record speaks for itself.",
+   209→  },
+   210→  {
+   211→    icon: Layers,
+   212→    title: "End-to-End AI Under One Roof",
+   213→    desc: "Strategy, product, agents, data, and the team to run it. No handoffs, no gaps. Everything from ideation to production.",
+   214→  },
+   215→  {
+   216→    icon: Zap,
+   217→    title: "AI-Native by Default",
+   218→    desc: "Built with AI, by people fluent in it. Modern from the ground up, and faster to ship than traditional approaches.",
+   219→  },
+   220→  {
+   221→    icon: Target,
+   222→    title: "Human Centered",
+   223→    desc: "Measured by the impact technology has on real people, not just the technology itself. Every agent serves a human purpose.",
+   224→  },
+   225→  {
+   226→    icon: Globe,
+   227→    title: "Global & Trusted",
+   228→    desc: "Delivering across Oman, Pakistan, the UK, and the US. Trusted by government, healthcare, education, and enterprise clients.",
+   229→  },
+   230→  {
+   231→    icon: Shield,
+   232→    title: "Enterprise Grade Security",
+   233→    desc: "Every solution we build follows industry-standard security practices. Your data stays protected, your compliance stays intact.",
+   234→  },
+   235→];
+   236→
+   237→const testimonials = [
+   238→  {
+   239→    text: "BinS ERP is a game-changer! Its intuitive interface and powerful automation have transformed the way I work. Managing tasks is a breeze now, and the responsive customer support is a huge plus.",
+   240→    name: "Director",
+   241→    org: "Dhofar University",
+   242→    stars: 5,
+   243→  },
+   244→  {
+   245→    text: "BinS point of sale system is a lifesaver for my business. It is user-friendly and efficient, making transactions a breeze. The real-time insights help me make smarter decisions.",
+   246→    name: "Owner",
+   247→    org: "Colombiano",
+   248→    stars: 5,
+   249→  },
+   250→  {
+   251→    text: "The institute's website exceeded my expectations. It's informative, easy to navigate, and captures the essence of the institute perfectly. A fantastic online platform.",
+   252→    name: "Director",
+   253→    org: "DIA",
+   254→    stars: 5,
+   255→  },
+   256→  {
+   257→    text: "BinS tourism software is a game-changer for travelers. Its user-friendly interface and comprehensive features make trip planning a breeze. From itinerary customization to real-time updates.",
+   258→    name: "Director",
+   259→    org: "Ministry of Tourism",
+   260→    stars: 5,
+   261→  },
+   262→];
+   263→
+   264→const trustedBy = [
+   265→  "Dhofar University",
+   266→  "Ministry of Tourism",
+   267→  "Salalah Gallery",
+   268→  "Colombiano",
+   269→  "DIA Institute",
+   270→  "FC Pakistan",
+   271→  "Agaaz NGO",
+   272→  "Mehak Valley",
+   273→];
+   274→
+   275→const techStack = [
+   276→  "n8n",
+   277→  "OpenAI",
+   278→  "LangChain",
+   279→  "Python",
+   280→  "TypeScript",
+   281→  "PostgreSQL",
+   282→  "Docker",
+   283→  "AWS",
+   284→  "GCP",
+   285→  "Slack",
+   286→  "Gmail",
+   287→  "Telegram",
+   288→];
+   289→
+   290→/* ─── COMPONENTS ─── */
+   291→
+   292→function Navbar() {
+   293→  const [scrolled, setScrolled] = useState(false);
+   294→  const [mobileOpen, setMobileOpen] = useState(false);
+   295→
+   296→  useEffect(() => {
+   297→    const onScroll = () => setScrolled(window.scrollY > 50);
+   298→    window.addEventListener("scroll", onScroll);
+   299→    return () => window.removeEventListener("scroll", onScroll);
+   300→  }, []);
+   301→
+   302→  const links = [
+   303→    { label: "Home", href: "#hero" },
+   304→    { label: "About", href: "#about" },
+   305→    { label: "Services", href: "#services" },
+   306→    { label: "AI Agents", href: "#agents" },
+   307→    { label: "Process", href: "#process" },
+   308→    { label: "Contact", href: "#contact" },
+   309→  ];
+   310→
+   311→  return (
+   312→    <nav
+   313→      className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
+   314→        scrolled
+   315→          ? "bg-[#030712]/90 backdrop-blur-xl border-b border-white/5"
+   316→          : "bg-transparent"
+   317→      }`}
+   318→    >
+   319→      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+   320→        <div className="flex items-center justify-between h-16 sm:h-20">
+   321→          <a href="#hero" className="flex items-center gap-3">
+   322→            <div className="w-9 h-9 rounded-lg bg-emerald-500 flex items-center justify-center font-display font-bold text-black text-sm">
+   323→              B
+   324→            </div>
+   325→            <div className="flex flex-col">
+   326→              <span className="font-display font-bold text-base leading-tight text-white">
+   327→                BinS AI
+   328→              </span>
+   329→              <span className="text-[10px] text-emerald-400 leading-tight tracking-wider uppercase">
+   330→                by BinS Hub
+   331→              </span>
+   332→            </div>
+   333→          </a>
+   334→
+   335→n          <div className="hidden lg:flex items-center gap-8">
+   336→            {links.map((l) => (
+   337→              <a
+   338→                key={l.href}
+   339→                href={l.href}
+   340→                className="text-sm text-slate-300 hover:text-emerald-400 transition-colors"
+   341→              >
+   342→                {l.label}
+   343→              </a>
+   344→            ))}
+   345→            <Button
+   346→              asChild
+   347→              className="bg-emerald-500 hover:bg-emerald-600 text-black font-semibold text-sm px-5"
+   348→            >
+   349→              <a href="#contact">Start a Project</a>
+   350→            </Button>
+   351→          </div>
+   352→
+   353→          <button
+   354→            className="lg:hidden text-white"
+   355→            onClick={() => setMobileOpen(!mobileOpen)}
+   356→          >
+   357→            {mobileOpen ? <X size={24} /> : <Menu size={24} />}
+   358→          </button>
+   359→        </div>
+   360→      </div>
+   361→
+   362→      {mobileOpen && (
+   363→        <div className="lg:hidden bg-[#0a0f1a]/95 backdrop-blur-xl border-t border-white/5">
+   364→          <div className="px-4 py-4 space-y-2">
+   365→            {links.map((l) => (
+   366→              <a
+   367→                key={l.href}
+   368→                href={l.href}
+   369→                onClick={() => setMobileOpen(false)}
+   370→                className="block py-2 text-sm text-slate-300 hover:text-emerald-400 transition-colors"
+   371→              >
+   372→                {l.label}
+   373→              </a>
+   374→            ))}
+   375→            <Button
+   376→              asChild
+   377→              className="w-full mt-2 bg-emerald-500 hover:bg-emerald-600 text-black font-semibold text-sm"
+   378→            >
+   379→              <a href="#contact" onClick={() => setMobileOpen(false)}>
+   380→                Start a Project
+   381→              </a>
+   382→            </Button>
+   383→          </div>
+   384→        </div>
+   385→      )}
+   386→    </nav>
+   387→  );
+   388→}
+   389→
+   390→function HeroSection() {
+   391→  return (
+   392→    <section
+   393→      id="hero"
+   394→      className="relative min-h-screen flex items-center justify-center overflow-hidden"
+   395→    >
+   396→      {/* Grid background */}
+   397→      <div className="absolute inset-0 hero-grid" />
+   398→
+   399→      {/* Gradient orbs */}
+   400→      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl animate-pulse-slow" />
+   401→      <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-cyan-500/8 rounded-full blur-3xl animate-pulse-slow [animation-delay:2s]" />
+   402→      <div className="absolute top-1/2 right-1/3 w-64 h-64 bg-violet-500/5 rounded-full blur-3xl animate-pulse-slow [animation-delay:4s]" />
+   403→
+   404→      <div className="relative z-10 max-w-5xl mx-auto px-4 text-center pt-24 pb-16">
+   405→        <Badge
+   406→          variant="outline"
+   407→          className="mb-6 border-emerald-500/30 text-emerald-400 bg-emerald-500/5 px-4 py-1.5 text-xs tracking-wider uppercase"
+   408→        >
+   409→          <Sparkles className="w-3 h-3 mr-1.5" />
+   410→          AI Innovation &middot; Agent Development &middot; Consulting
+   411→        </Badge>
+   412→
+   413→        <h1 className="font-display text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-bold leading-tight tracking-tight mb-6">
+   414→          Building the Future of{" "}
+   415→          <span className="gradient-text">Intelligent Automation</span>
+   416→        </h1>
+   417→
+   418→        <p className="text-lg sm:text-xl text-slate-400 max-w-3xl mx-auto mb-4 leading-relaxed">
+   419→          BinS AI is an AI innovation company powered by BinS Hub. We help
+   420→          organizations discover where AI creates value, then design, build, and
+   421→          scale it.
+   422→        </p>
+   423→
+   424→        <p className="text-base text-emerald-400/80 font-medium mb-10">
+   425→          We don&#39;t just advise on AI. <span className="text-emerald-400 font-bold">We build it, ship it, and scale it.</span>
+   426→        </p>
+   427→
+   428→        <div className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-16">
+   429→          <Button
+   430→            asChild
+   431→            size="lg"
+   432→            className="bg-emerald-500 hover:bg-emerald-600 text-black font-semibold px-8 py-3 text-base"
+   433→          >
+   434→            <a href="#contact">
+   435→              Start a Project <ArrowRight className="ml-2 w-4 h-4" />
+   436→            </a>
+   437→          </Button>
+   438→          <Button
+   439→            asChild
+   440→            variant="outline"
+   441→            size="lg"
+   442→            className="border-white/10 text-slate-300 hover:text-white hover:bg-white/5 px-8 py-3 text-base"
+   443→          >
+   444→            <a href="#agents">Explore AI Agents</a>
+   445→          </Button>
+   446→        </div>
+   447→
+   448→        {/* Stats */}
+   449→        <div className="grid grid-cols-2 sm:grid-cols-5 gap-6 sm:gap-4">
+   450→          {stats.map((s) => (
+   451→            <div key={s.label} className="text-center">
+   452→              <div className="font-display text-2xl sm:text-3xl font-bold text-white mb-1">
+   453→                {s.value}
+   454→              </div>
+   455→              <div className="text-xs sm:text-sm text-slate-500">{s.label}</div>
+   456→            </div>
+   457→          ))}
+   458→        </div>
+   459→      </div>
+   460→
+   461→      {/* Scroll indicator */}
+   462→      <div className="absolute bottom-8 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2">
+   463→        <span className="text-xs text-slate-600 uppercase tracking-widest">Scroll</span>
+   464→        <div className="w-px h-8 bg-gradient-to-b from-emerald-500 to-transparent" />
+   465→      </div>
+   466→    </section>
+   467→  );
+   468→}
+   469→
+   470→function TrustedBySection() {
+   471→  return (
+   472→    <section className="py-12 border-y border-white/5 bg-[#0a0f1a]/50">
+   473→      <div className="max-w-7xl mx-auto px-4">
+   474→        <p className="text-center text-xs text-slate-600 uppercase tracking-widest mb-8">
+   475→          Trusted by teams across education &middot; government &middot; healthcare &middot; enterprise
+   476→        </p>
+   477→        <div className="overflow-hidden">
+   478→          <div className="flex items-center gap-12 animate-marquee whitespace-nowrap">
+   479→            {[...trustedBy, ...trustedBy].map((name, i) => (
+   480→              <span
+   481→                key={i}
+   482→                className="text-slate-600 text-sm font-medium flex items-center gap-2"
+   483→              >
+   484→                <Building2 className="w-4 h-4" /> {name}
+   485→              </span>
+   486→            ))}
+   487→          </div>
+   488→        </div>
+   489→      </div>
+   490→    </section>
+   491→  );
+   492→}
+   493→
+   494→function AboutSection() {
+   495→  return (
+   496→    <section id="about" className="py-24 sm:py-32 relative">
+   497→      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+   498→        <div className="grid lg:grid-cols-2 gap-16 items-center">
+   499→          <div>
+   500→            <Badge
+   501→              variant="outline"
+   502→              className="mb-4 border-emerald-500/30 text-emerald-400 bg-emerald-500/5 px-3 py-1 text-xs tracking-wider uppercase"
+   503→            >
+   504→              About BinS AI
+   505→            </Badge>
+   506→            <h2 className="font-display text-3xl sm:text-4xl font-bold mb-6 leading-tight">
+   507→              Human ambition, <span className="gradient-text">amplified by AI.</span>
+   508→            </h2>
+   509→            <p className="text-slate-400 leading-relaxed mb-6">
+   510→              Our mission is not to replace humans. It&#39;s to empower them. We started by solving
+   511→              real-world problems with code. Today, we build intelligent products and human-centered
+   512→              platforms that drive measurable impact across industries.
+   513→            </p>
+   514→            <p className="text-slate-400 leading-relaxed mb-8">
+   515→              With over 23 years of experience spanning Oman, Pakistan, the UK, and beyond, BinS Hub
+   516→              has evolved from a traditional IT services company into a full-spectrum AI innovation
+   517→              partner. BinS AI represents our commitment to building the future of intelligent automation —
+   518→              for education, manufacturing, healthcare, government, and enterprise.
+   519→            </p>
+   520→
+   521→            <div className="grid grid-cols-2 gap-4">
+   522→              <div className="flex items-start gap-3">
+   523→                <CheckCircle2 className="w-5 h-5 text-emerald-500 mt-0.5 flex-shrink-0" />
+   524→                <span className="text-sm text-slate-300">
+   525→                  Strategy, agents, data, and the team to run it
+   526→                </span>
+   527→              </div>
+   528→              <div className="flex items-start gap-3">
+   529→                <CheckCircle2 className="w-5 h-5 text-emerald-500 mt-0.5 flex-shrink-0" />
+   530→                <span className="text-sm text-slate-300">
+   531→                  Built with AI, by people fluent in it
+   532→                </span>
+   533→              </div>
+   534→              <div className="flex items-start gap-3">
+   535→                <CheckCircle2 className="w-5 h-5 text-emerald-500 mt-0.5 flex-shrink-0" />
+   536→                <span className="text-sm text-slate-300">
+   537→                  No handoffs, no gaps — end to end
+   538→                </span>
+   539→              </div>
+   540→              <div className="flex items-start gap-3">
+   541→                <CheckCircle2 className="w-5 h-5 text-emerald-500 mt-0.5 flex-shrink-0" />
+   542→                <span className="text-sm text-slate-300">
+   543→                  Measured by impact on real people
+   544→                </span>
+   545→              </div>
+   546→            </div>
+   547→          </div>
+   548→
+   549→          {/* Visual - Philosophy card */}
+   550→          <div className="relative">
+   551→            <div className="gradient-border rounded-2xl">
+   552→              <div className="bg-[#0f172a] rounded-2xl p-8 sm:p-10">
+   553→                <div className="text-center mb-8">
+   554→                  <p className="text-emerald-400 text-sm font-medium mb-2 uppercase tracking-wider">
+   555→                    Our Philosophy
+   556→                  </p>
+   557→                  <h3 className="font-display text-xl font-bold">
+   558→                    Human Intelligence + Artificial Intelligence
+   559→                  </h3>
+   560→                  <p className="text-2xl font-display font-bold gradient-text mt-1">
+   561→                    = Potential Amplified
+   562→                  </p>
+   563→                </div>
+   564→
+   565→                <div className="space-y-4">
+   566→                  {[
+   567→                    {
+   568→                      icon: Lightbulb,
+   569→                      label: "The Studio",
+   570→                      desc: "We build AI solutions for you — discover, design, build, and scale intelligent agents and systems.",
+   571→                    },
+   572→                    {
+   573→                      icon: Network,
+   574→                      label: "The Ecosystem",
+   575→                      desc: "We build AI products of our own — proprietary platforms across learning, automation, and growth.",
+   576→                    },
+   577→                  ].map((item) => (
+   578→                    <div
+   579→                      key={item.label}
+   580→                      className="flex items-start gap-4 p-4 rounded-xl bg-white/[0.02] border border-white/5"
+   581→                    >
+   582→                      <div className="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center flex-shrink-0">
+   583→                        <item.icon className="w-5 h-5 text-emerald-400" />
+   584→                      </div>
+   585→                      <div>
+   586→                        <h4 className="font-display font-semibold text-sm mb-1">
+   587→                          {item.label}
+   588→                        </h4>
+   589→                        <p className="text-xs text-slate-500 leading-relaxed">
+   590→                          {item.desc}
+   591→                        </p>
+   592→                      </div>
+   593→                    </div>
+   594→                  ))}
+   595→                </div>
+   596→              </div>
+   597→            </div>
+   598→          </div>
+   599→        </div>
+   600→      </div>
+   601→    </section>
+   602→  );
+   603→}
+   604→
+   605→function ServicesSection() {
+   606→  return (
+   607→    <section id="services" className="py-24 sm:py-32 bg-[#0a0f1a]/30">
+   608→      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+   609→        <div className="text-center mb-16">
+   610→          <Badge
+   611→            variant="outline"
+   612→            className="mb-4 border-emerald-500/30 text-emerald-400 bg-emerald-500/5 px-3 py-1 text-xs tracking-wider uppercase"
+   613→          >
+   614→            What We Do
+   615→          </Badge>
+   616→          <h2 className="font-display text-3xl sm:text-4xl font-bold mb-4">
+   617→            Your AI partner, <span className="gradient-text">end to end.</span>
+   618→          </h2>
+   619→          <p className="text-slate-400 max-w-2xl mx-auto">
+   620→            From the first question, &ldquo;where does AI even help us?&rdquo;, to a shipped product and the team that runs it. On its own, or embedded in yours.
+   621→          </p>
+   622→        </div>
+   623→
+   624→        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+   625→          {services.map((s, i) => (
+   626→            <Card
+   627→              key={i}
+   628→              className="glow-card bg-[#0f172a] border-white/5 hover:border-emerald-500/20 transition-all duration-500 group"
+   629→            >
+   630→              <CardContent className="p-6">
+   631→                <div className="w-12 h-12 rounded-xl bg-emerald-500/10 flex items-center justify-center mb-4 group-hover:bg-emerald-500/20 transition-colors">
+   632→                  <s.icon className="w-6 h-6 text-emerald-400" />
+   633→                </div>
+   634→                <h3 className="font-display font-bold text-lg mb-3">{s.title}</h3>
+   635→                <p className="text-sm text-slate-400 leading-relaxed">{s.desc}</p>
+   636→              </CardContent>
+   637→            </Card>
+   638→          ))}
+   639→        </div>
+   640→      </div>
+   641→    </section>
+   642→  );
+   643→}
+   644→
+   645→function AgentsSection() {
+   646→  const [activeCategory, setActiveCategory] = useState(0);
+   647→  const active = agentCategories[activeCategory];
+   648→
+   649→  return (
+   650→    <section id="agents" className="py-24 sm:py-32">
+   651→      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+   652→        <div className="text-center mb-16">
+   653→          <Badge
+   654→            variant="outline"
+   655→            className="mb-4 border-emerald-500/30 text-emerald-400 bg-emerald-500/5 px-3 py-1 text-xs tracking-wider uppercase"
+   656→          >
+   657→            AI Agent Portfolio
+   658→          </Badge>
+   659→          <h2 className="font-display text-3xl sm:text-4xl font-bold mb-4">
+   660→            AI solutions for <span className="gradient-text">every industry.</span>
+   661→          </h2>
+   662→          <p className="text-slate-400 max-w-2xl mx-auto">
+   663→            Explore our portfolio of intelligent agents built for real business
+   664→            challenges. Each agent is designed, developed, and deployable for your
+   665→            specific industry needs.
+   666→          </p>
+   667→        </div>
+   668→
+   669→        {/* Category tabs */}
+   670→        <div className="flex flex-wrap justify-center gap-2 mb-12">
+   671→          {agentCategories.map((cat, i) => (
+   672→            <button
+   673→              key={i}
+   674→              onClick={() => setActiveCategory(i)}
+   675→              className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all duration-300 ${
+   676→                activeCategory === i
+   677→                  ? "bg-emerald-500 text-black"
+   678→                  : "bg-white/5 text-slate-400 hover:text-white hover:bg-white/10"
+   679→              }`}
+   680→            >
+   681→              <cat.icon className="w-4 h-4" />
+   682→              <span className="hidden sm:inline">{cat.title}</span>
+   683→            </button>
+   684→          ))}
+   685→        </div>
+   686→
+   687→        {/* Active category detail */}
+   688→        <div className="grid lg:grid-cols-5 gap-8">
+   689→          <div className="lg:col-span-2">
+   690→            <div className="sticky top-28">
+   691→              <div className="flex items-center gap-3 mb-4">
+   692→                <div className="w-12 h-12 rounded-xl bg-emerald-500/10 flex items-center justify-center">
+   693→                  <active.icon className="w-6 h-6 text-emerald-400" />
+   694→                </div>
+   695→                <div>
+   696→                  <Badge className="bg-emerald-500/10 text-emerald-400 text-xs border-0">
+   697→                    {active.tag}
+   698→                  </Badge>
+   699→                </div>
+   700→              </div>
+   701→              <h3 className="font-display text-2xl font-bold mb-4">
+   702→                {active.title}
+   703→              </h3>
+   704→              <p className="text-slate-400 leading-relaxed text-sm">
+   705→                {active.desc}
+   706→              </p>
+   707→            </div>
+   708→          </div>
+   709→
+   710→          <div className="lg:col-span-3">
+   711→            <div className="grid sm:grid-cols-2 gap-4">
+   712→              {active.agents.map((agent, i) => (
+   713→                <Card
+   714→                  key={i}
+   715→                  className="glow-card bg-[#0f172a] border-white/5 hover:border-emerald-500/20 transition-all duration-300 group"
+   716→                >
+   717→                  <CardContent className="p-5 flex items-start gap-4">
+   718→                    <div className="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center flex-shrink-0 group-hover:bg-emerald-500/20 transition-colors">
+   719→                      <Bot className="w-5 h-5 text-emerald-400" />
+   720→                    </div>
+   721→                    <div className="min-w-0">
+   722→                      <h4 className="font-display font-semibold text-sm mb-1">
+   723→                        {agent}
+   724→                      </h4>
+   725→                      <p className="text-xs text-slate-500">
+   726→                        Customizable &middot; Deployable &middot; Scalable
+   727→                      </p>
+   728→                    </div>
+   729→                  </CardContent>
+   730→                </Card>
+   731→              ))}
+   732→            </div>
+   733→
+   734→            <div className="mt-8 text-center">
+   735→              <Button
+   736→                asChild
+   737→                variant="outline"
+   738→                className="border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10 hover:text-emerald-300"
+   739→              >
+   740→                <a href="#contact">
+   741→                  Discuss Custom Agents <ChevronRight className="ml-1 w-4 h-4" />
+   742→                </a>
+   743→              </Button>
+   744→            </div>
+   745→          </div>
+   746→        </div>
+   747→      </div>
+   748→    </section>
+   749→  );
+   750→}
+   751→
+   752→function ProcessSection() {
+   753→  return (
+   754→    <section id="process" className="py-24 sm:py-32 bg-[#0a0f1a]/30">
+   755→      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+   756→        <div className="text-center mb-16">
+   757→          <Badge
+   758→            variant="outline"
+   759→            className="mb-4 border-emerald-500/30 text-emerald-400 bg-emerald-500/5 px-3 py-1 text-xs tracking-wider uppercase"
+   760→          >
+   761→            How We Work
+   762→          </Badge>
+   763→          <h2 className="font-display text-3xl sm:text-4xl font-bold mb-4">
+   764→            From &ldquo;where does AI even fit?&rdquo;{" "}
+   765→            <span className="gradient-text">to a team that owns it.</span>
+   766→          </h2>
+   767→          <p className="text-slate-400 max-w-2xl mx-auto">
+   768→            Most organizations can&#39;t yet see where AI changes their business. We start exactly there, and stay until your people can run it themselves.
+   769→          </p>
+   770→        </div>
+   771→
+   772→        <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-6">
+   773→          {processSteps.map((step, i) => (
+   774→            <div key={i} className="relative group">
+   775→              {i < processSteps.length - 1 && (
+   776→                <div className="hidden lg:block absolute top-8 left-full w-full h-px bg-gradient-to-r from-emerald-500/30 to-transparent z-0" />
+   777→              )}
+   778→              <div className="relative z-10">
+   779→                <div className="text-5xl font-display font-bold text-white/5 group-hover:text-emerald-500/10 transition-colors mb-3">
+   780→                  {step.num}
+   781→                </div>
+   782→                <h3 className="font-display font-bold text-base mb-2">
+   783→                  {step.title}
+   784→                </h3>
+   785→                <p className="text-xs text-slate-500 leading-relaxed">
+   786→                  {step.desc}
+   787→                </p>
+   788→              </div>
+   789→            </div>
+   790→          ))}
+   791→        </div>
+   792→      </div>
+   793→    </section>
+   794→  );
+   795→}
+   796→
+   797→function DeliveryModelSection() {
+   798→  return (
+   799→    <section className="py-24 sm:py-32">
+   800→      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+   801→        <div className="text-center mb-16">
+   802→          <Badge
+   803→            variant="outline"
+   804→            className="mb-4 border-emerald-500/30 text-emerald-400 bg-emerald-500/5 px-3 py-1 text-xs tracking-wider uppercase"
+   805→          >
+   806→            Delivery Model
+   807→          </Badge>
+   808→          <h2 className="font-display text-3xl sm:text-4xl font-bold mb-4">
+   809→            Your AI-native team, <span className="gradient-text">human and agent.</span>
+   810→          </h2>
+   811→          <p className="text-slate-400 max-w-2xl mx-auto">
+   812→            The way AI gets built has changed. We don&#39;t staff traditional headcount. We deploy AI-fluent people and trained AI agents, working side by side.
+   813→          </p>
+   814→        </div>
+   815→
+   816→        <div className="grid md:grid-cols-3 gap-8">
+   817→          {[
+   818→            {
+   819→              icon: Users,
+   820→              title: "AI-Fluent Engineers",
+   821→              desc: "Experienced developers who think in terms of agents, workflows, and automation first. They build with AI tools and understand how to architect intelligent systems.",
+   822→              tech: "Human expertise",
+   823→            },
+   824→            {
+   825→              icon: Bot,
+   826→              title: "Trained AI Agents",
+   827→              desc: "Pre-built and custom-trained AI agents that handle repetitive tasks, data processing, customer interactions, and complex decision-making at scale.",
+   828→              tech: "Artificial intelligence",
+   829→            },
+   830→            {
+   831→              icon: Workflow,
+   832→              title: "Working Side by Side",
+   833→              desc: "The combination of human creativity and AI efficiency. Our delivery model ensures faster development cycles, higher quality outputs, and continuous improvement.",
+   834→              tech: "Human + AI",
+   835→            },
+   836→          ].map((item, i) => (
+   837→            <Card
+   838→              key={i}
+   839→              className="glow-card bg-[#0f172a] border-white/5 hover:border-emerald-500/20 transition-all duration-500 text-center"
+   840→            >
+   841→              <CardContent className="p-8">
+   842→                <div className="w-16 h-16 rounded-2xl bg-emerald-500/10 flex items-center justify-center mx-auto mb-6">
+   843→                  <item.icon className="w-8 h-8 text-emerald-400" />
+   844→                </div>
+   845→                <Badge className="bg-emerald-500/10 text-emerald-400 text-xs border-0 mb-4">
+   846→                  {item.tech}
+   847→                </Badge>
+   848→                <h3 className="font-display font-bold text-lg mb-3">{item.title}</h3>
+   849→                <p className="text-sm text-slate-400 leading-relaxed">
+   850→                  {item.desc}
+   851→                </p>
+   852→              </CardContent>
+   853→            </Card>
+   854→          ))}
+   855→        </div>
+   856→
+   857→        {/* Tech stack */}
+   858→        <div className="mt-16 text-center">
+   859→          <p className="text-xs text-slate-600 uppercase tracking-widest mb-6">
+   860→            Built with industry-leading tools
+   861→          </p>
+   862→          <div className="flex flex-wrap justify-center gap-3">
+   863→            {techStack.map((t) => (
+   864→              <Badge
+   865→                key={t}
+   866→                variant="outline"
+   867→                className="border-white/10 text-slate-400 bg-white/[0.02] px-4 py-1.5 text-xs"
+   868→              >
+   869→                {t}
+   870→              </Badge>
+   871→            ))}
+   872→          </div>
+   873→        </div>
+   874→      </div>
+   875→    </section>
+   876→  );
+   877→}
+   878→
+   879→function TestimonialsSection() {
+   880→  return (
+   881→    <section className="py-24 sm:py-32 bg-[#0a0f1a]/30">
+   882→      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+   883→        <div className="text-center mb-16">
+   884→          <Badge
+   885→            variant="outline"
+   886→            className="mb-4 border-emerald-500/30 text-emerald-400 bg-emerald-500/5 px-3 py-1 text-xs tracking-wider uppercase"
+   887→          >
+   888→            Client Stories
+   889→          </Badge>
+   890→          <h2 className="font-display text-3xl sm:text-4xl font-bold mb-4">
+   891→            Don&#39;t just take <span className="gradient-text">our word for it.</span>
+   892→          </h2>
+   893→        </div>
+   894→
+   895→        <div className="grid md:grid-cols-2 gap-6">
+   896→          {testimonials.map((t, i) => (
+   897→            <Card
+   898→              key={i}
+   899→              className="glow-card bg-[#0f172a] border-white/5 hover:border-emerald-500/20 transition-all duration-500"
+   900→            >
+   901→              <CardContent className="p-6 sm:p-8">
+   902→                <div className="flex gap-1 mb-4">
+   903→                  {Array.from({ length: t.stars }).map((_, j) => (
+   904→                    <Star
+   905→                      key={j}
+   906→                      className="w-4 h-4 fill-yellow-500 text-yellow-500"
+   907→                    />
+   908→                  ))}
+   909→                </div>
+   910→                <p className="text-sm text-slate-300 leading-relaxed mb-6 italic">
+   911→                  &ldquo;{t.text}&rdquo;
+   912→                </p>
+   913→                <div className="flex items-center gap-3">
+   914→                  <div className="w-10 h-10 rounded-full bg-emerald-500/10 flex items-center justify-center">
+   915→                    <Users className="w-5 h-5 text-emerald-400" />
+   916→                  </div>
+   917→                  <div>
+   918→                    <p className="text-sm font-semibold">{t.name}</p>
+   919→                    <p className="text-xs text-slate-500">{t.org}</p>
+   920→                  </div>
+   921→                </div>
+   922→              </CardContent>
+   923→            </Card>
+   924→          ))}
+   925→        </div>
+   926→      </div>
+   927→    </section>
+   928→  );
+   929→}
+   930→
+   931→function WhyUsSection() {
+   932→  return (
+   933→    <section className="py-24 sm:py-32">
+   934→      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+   935→        <div className="text-center mb-16">
+   936→          <Badge
+   937→            variant="outline"
+   938→            className="mb-4 border-emerald-500/30 text-emerald-400 bg-emerald-500/5 px-3 py-1 text-xs tracking-wider uppercase"
+   939→          >
+   940→            Why BinS AI
+   941→          </Badge>
+   942→          <h2 className="font-display text-3xl sm:text-4xl font-bold mb-4">
+   943→            A partner most firms <span className="gradient-text">can&#39;t claim to be.</span>
+   944→          </h2>
+   945→        </div>
+   946→
+   947→        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+   948→          {whyUs.map((item, i) => (
+   949→            <div key={i} className="flex items-start gap-4 p-5 rounded-xl bg-white/[0.02] border border-white/5 hover:border-emerald-500/20 transition-all duration-300">
+   950→              <div className="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center flex-shrink-0">
+   951→                <item.icon className="w-5 h-5 text-emerald-400" />
+   952→              </div>
+   953→              <div>
+   954→                <h3 className="font-display font-bold text-sm mb-1">
+   955→                  {item.title}
+   956→                </h3>
+   957→                <p className="text-xs text-slate-500 leading-relaxed">
+   958→                  {item.desc}
+   959→                </p>
+   960→              </div>
+   961→            </div>
+   962→          ))}
+   963→        </div>
+   964→      </div>
+   965→    </section>
+   966→  );
+   967→}
+   968→
+   969→function CTASection() {
+   970→  return (
+   971→    <section id="contact" className="py-24 sm:py-32 relative overflow-hidden">
+   972→      <div className="absolute inset-0 bg-gradient-to-b from-emerald-500/5 via-transparent to-transparent" />
+   973→      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[600px] h-[600px] bg-emerald-500/5 rounded-full blur-3xl" />
+   974→
+   975→      <div className="relative z-10 max-w-4xl mx-auto px-4 text-center">
+   976→        <Badge
+   977→          variant="outline"
+   978→          className="mb-4 border-emerald-500/30 text-emerald-400 bg-emerald-500/5 px-3 py-1 text-xs tracking-wider uppercase"
+   979→        >
+   980→          Start Building
+   981→        </Badge>
+   982→        <h2 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold mb-6 leading-tight">
+   983→          We don&#39;t just advise on AI.{" "}
+   984→          <span className="gradient-text">We build it, ship it, and scale it.</span>
+   985→        </h2>
+   986→        <p className="text-lg text-slate-400 max-w-2xl mx-auto mb-10 leading-relaxed">
+   987→          Whether you&#39;re an enterprise, a startup, or a government organization. Let&#39;s
+   988→          build your part of the future with intelligent AI agents.
+   989→        </p>
+   990→
+   991→        <div className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-16">
+   992→          <Button
+   993→            asChild
+   994→            size="lg"
+   995→            className="bg-emerald-500 hover:bg-emerald-600 text-black font-semibold px-8 py-3 text-base"
+   996→          >
+   997→            <a href="mailto:info@binshub.com">
+   998→              <Mail className="mr-2 w-4 h-4" /> Email Us
+   999→            </a>
+  1000→          </Button>
+  1001→          <Button
+  1002→            asChild
+  1003→            variant="outline"
+  1004→            size="lg"
+  1005→            className="border-white/10 text-slate-300 hover:text-white hover:bg-white/5 px-8 py-3 text-base"
+  1006→          >
+  1007→            <a href="tel:+96895371076">
+  1008→              <Phone className="mr-2 w-4 h-4" /> Call: +968 953 71076
+  1009→            </a>
+  1010→          </Button>
+  1011→        </div>
+  1012→
+  1013→        {/* Three CTAs like Xeven */}
+  1014→        <div className="grid sm:grid-cols-3 gap-6">
+  1015→          {[
+  1016→            {
+  1017→              title: "For Enterprises & Governments",
+  1018→              desc: "Build, modernize, and scale AI with a partner who's actually shipped, not just advised.",
+  1019→              cta: "Talk to us",
+  1020→            },
+  1021→            {
+  1022→              title: "For Founders & Startups",
+  1023→              desc: "Grow with our AI agent solutions: automation, intelligence, and scalability from day one.",
+  1024→              cta: "Explore Solutions",
+  1025→            },
+  1026→            {
+  1027→              title: "For Partners & Investors",
+  1028→              desc: "Back a company with services strength and proven AI delivery across multiple industries.",
+  1029→              cta: "Get in Touch",
+  1030→            },
+  1031→          ].map((item, i) => (
+  1032→            <Card
+  1033→              key={i}
+  1034→              className="glow-card bg-[#0f172a] border-white/5 hover:border-emerald-500/20 transition-all duration-300 text-left"
+  1035→            >
+  1036→              <CardContent className="p-6">
+  1037→                <h3 className="font-display font-bold text-sm mb-2">
+  1038→                  {item.title}
+  1039→                </h3>
+  1040→                <p className="text-xs text-slate-500 leading-relaxed mb-4">
+  1041→                  {item.desc}
+  1042→                </p>
+  1043→                <span className="text-xs text-emerald-400 font-medium flex items-center gap-1">
+  1044→                  {item.cta} <ChevronRight className="w-3 h-3" />
+  1045→                </span>
+  1046→              </CardContent>
+  1047→            </Card>
+  1048→          ))}
+  1049→        </div>
+  1050→      </div>
+  1051→    </section>
+  1052→  );
+  1053→}
+  1054→
+  1055→function Footer() {
+  1056→  return (
+  1057→    <footer className="border-t border-white/5 bg-[#0a0f1a]">
+  1058→      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+  1059→        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-12">
+  1060→          {/* Brand */}
+  1061→          <div className="lg:col-span-1">
+  1062→            <div className="flex items-center gap-3 mb-4">
+  1063→              <div className="w-9 h-9 rounded-lg bg-emerald-500 flex items-center justify-center font-display font-bold text-black text-sm">
+  1064→                B
+  1065→              </div>
+  1066→              <div className="flex flex-col">
+  1067→                <span className="font-display font-bold text-base leading-tight">
+  1068→                  BinS AI
+  1069→                </span>
+  1070→                <span className="text-[10px] text-emerald-400 leading-tight tracking-wider uppercase">
+  1071→                  by BinS Hub
+  1072→                </span>
+  1073→              </div>
+  1074→            </div>
+  1075→            <p className="text-sm text-slate-500 leading-relaxed mb-4">
+  1076→              Building intelligent ecosystems that empower individuals, transform organizations, and shape tomorrow.
+  1077→            </p>
+  1078→            <p className="text-xs text-slate-600">
+  1079→              Empowering Organizations &middot; Transforming Industries &middot; Shaping Tomorrow
+  1080→            </p>
+  1081→          </div>
+  1082→
+  1083→          {/* Solutions */}
+  1084→          <div>
+  1085→            <h4 className="font-display font-bold text-sm mb-4 text-white">
+  1086→              AI Solutions
+  1087→            </h4>
+  1088→            <ul className="space-y-2">
+  1089→              {[
+  1090→                "Education AI Agents",
+  1091→                "Manufacturing AI Agents",
+  1092→                "AI Healthcare",
+  1093→                "Conversational Chatbots",
+  1094→                "Law & Legal Tech",
+  1095→                "E-Commerce AI",
+  1096→              ].map((item) => (
+  1097→                <li key={item}>
+  1098→                  <a
+  1099→                    href="#agents"
+  1100→                    className="text-sm text-slate-500 hover:text-emerald-400 transition-colors"
+  1101→                  >
+  1102→                    {item}
+  1103→                  </a>
+  1104→                </li>
+  1105→              ))}
+  1106→            </ul>
+  1107→          </div>
+  1108→
+  1109→          {/* Company */}
+  1110→          <div>
+  1111→            <h4 className="font-display font-bold text-sm mb-4 text-white">
+  1112→              Company
+  1113→            </h4>
+  1114→            <ul className="space-y-2">
+  1115→              {[
+  1116→                "About BinS AI",
+  1117→                "Our Services",
+  1118→                "How We Work",
+  1119→                "Client Stories",
+  1120→                "Contact",
+  1121→                "BinS Hub (Main)",
+  1122→              ].map((item) => (
+  1123→                <li key={item}>
+  1124→                  <a
+  1125→                    href={item === "BinS Hub (Main)" ? "https://binshub.com" : "#"}
+  1126→                    className="text-sm text-slate-500 hover:text-emerald-400 transition-colors"
+  1127→                    {...(item === "BinS Hub (Main)"
+  1128→                      ? { target: "_blank", rel: "noopener noreferrer" }
+  1129→                      : {})}
+  1130→                  >
+  1131→                    {item}
+  1132→                  </a>
+  1133→                </li>
+  1134→              ))}
+  1135→            </ul>
+  1136→          </div>
+  1137→
+  1138→          {/* Offices */}
+  1139→          <div>
+  1140→            <h4 className="font-display font-bold text-sm mb-4 text-white">
+  1141→              Our Offices
+  1142→            </h4>
+  1143→            <ul className="space-y-4">
+  1144→              <li>
+  1145→                <p className="text-xs font-semibold text-slate-300 mb-1">UK Office</p>
+  1146→                <p className="text-xs text-slate-500">
+  1147→                  2 Fairfax House, 201 Hornsey Road
+  1148→                  <br />
+  1149→                  London, N7 6RA, United Kingdom
+  1150→                  <br />
+  1151→                  <a href="tel:+447854135407" className="text-emerald-400 hover:underline">
+  1152→                    +447 8541 35407
+  1153→                  </a>
+  1154→                </p>
+  1155→              </li>
+  1156→              <li>
+  1157→                <p className="text-xs font-semibold text-slate-300 mb-1">Oman Office</p>
+  1158→                <p className="text-xs text-slate-500">
+  1159→                  Salalah, Sultanate of Oman
+  1160→                  <br />
+  1161→                  <a href="tel:+96895371076" className="text-emerald-400 hover:underline">
+  1162→                    +968 953 71076
+  1163→                  </a>
+  1164→                </p>
+  1165→              </li>
+  1166→              <li>
+  1167→                <p className="text-xs font-semibold text-slate-300 mb-1">Pakistan Office</p>
+  1168→                <p className="text-xs text-slate-500">
+  1169→                  Rawalpindi, Pakistan
+  1170→                  <br />
+  1171→                  <a href="tel:+923173176789" className="text-emerald-400 hover:underline">
+  1172→                    +92 317 317 6789
+  1173→                  </a>
+  1174→                </p>
+  1175→              </li>
+  1176→            </ul>
+  1177→          </div>
+  1178→        </div>
+  1179→
+  1180→        {/* Bottom bar */}
+  1181→        <div className="mt-16 pt-8 border-t border-white/5 flex flex-col sm:flex-row items-center justify-between gap-4">
+  1182→          <p className="text-xs text-slate-600">
+  1183→            &copy; {new Date().getFullYear()} BinS AI &mdash; A division of BinS Hub. All rights reserved.
+  1184→          </p>
+  1185→          <div className="flex items-center gap-6">
+  1186→            <a
+  1187→              href="mailto:info@binshub.com"
+  1188→              className="text-xs text-slate-600 hover:text-emerald-400 transition-colors"
+  1189→            >
+  1190→              info@binshub.com
+  1191→            </a>
+  1192→            <a
+  1193→              href="https://binshub.com"
+  1194→              target="_blank"
+  1195→              rel="noopener noreferrer"
+  1196→              className="text-xs text-slate-600 hover:text-emerald-400 transition-colors"
+  1197→            >
+  1198→              binshub.com
+  1199→            </a>
+  1200→          </div>
+  1201→        </div>
+  1202→      </div>
+  1203→    </footer>
+  1204→  );
+  1205→}
+  1206→
+  1207→/* ─── PAGE ─── */
+  1208→
+  1209→export default function Home() {
+  1210→  return (
+  1211→    <div className="min-h-screen flex flex-col">
+  1212→      <Navbar />
+  1213→      <main className="flex-1">
+  1214→        <HeroSection />
+  1215→        <TrustedBySection />
+  1216→        <AboutSection />
+  1217→        <ServicesSection />
+  1218→        <AgentsSection />
+  1219→        <ProcessSection />
+  1220→        <DeliveryModelSection />
+  1221→        <TestimonialsSection />
+  1222→        <WhyUsSection />
+  1223→        <CTASection />
+  1224→      </main>
+  1225→      <Footer />
+  1226→    </div>
+  1227→  );
+  1228→}
+  1229→
