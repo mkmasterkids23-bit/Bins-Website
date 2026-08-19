@@ -164,7 +164,7 @@ const agentCategories: AgentCategory[] = [
     ],
   },
   {
-    icon: Stethoscope, title: "AI Healthcare", tag: "Healthcare", img: "/images/card-healthcare.jpg",
+    icon: Stethoscope, title: "AI Healthcare", tag: "Healthcare", img: "/images/card-healthcare.jpg", gradient: "from-[#10B981] to-[#7a9a00]",
     desc: "Virtual healthcare assistants, patient triage systems, medical document analysis, and appointment scheduling agents that improve patient care while reducing administrative burden.",
     agents: [
       { name: "Patient Triage Agent", shortDesc: "Symptom assessment and care urgency prioritization", fullDesc: "An intelligent triage agent that collects patient symptoms through conversational interface, assesses urgency levels, and recommends appropriate care pathways. It reduces emergency department wait times by directing patients to the right level of care and provides preliminary guidance while they wait for professional consultation.", features: ["Conversational symptom collection", "Urgency scoring", "Care pathway routing", "Wait time reduction"], tech: ["NLP Triage Engine", "Medical Knowledge Base", "EHR Integration"] },
@@ -176,7 +176,7 @@ const agentCategories: AgentCategory[] = [
     ],
   },
   {
-    icon: MessageSquare, title: "Conversational Chatbots", tag: "Chatbots", img: "/images/card-chatbot.jpg",
+    icon: MessageSquare, title: "Conversational Chatbots", tag: "Chatbots", img: "/images/card-chatbot.jpg", gradient: "from-[#7a9a00] to-[#c0e000]",
     desc: "GPT-powered conversational agents for customer support, sales assistance, internal knowledge bases, and multi-channel communication.",
     agents: [
       { name: "Customer Support Chatbot", shortDesc: "Tier-1 support automation with intelligent escalation", fullDesc: "A conversational AI agent that handles the majority of Tier-1 customer support inquiries without human intervention. It understands customer intent, retrieves relevant knowledge base articles, processes returns and exchanges, and seamlessly escalates complex issues to human agents with full conversation context preserved." },
@@ -188,7 +188,7 @@ const agentCategories: AgentCategory[] = [
     ],
   },
   {
-    icon: Scale, title: "Law & Legal Tech", tag: "Legal", img: "/images/card-legal.jpg",
+    icon: Scale, title: "Law & Legal Tech", tag: "Legal", img: "/images/card-legal.jpg", gradient: "from-[#5a7800] to-[#a0c000]",
     desc: "Legal document analysis, contract review automation, compliance monitoring, and case management agents.",
     agents: [
       { name: "Legal Contract Analyzer", shortDesc: "AI-powered contract review with risk identification", fullDesc: "An AI agent that reviews legal contracts to identify key clauses, potential risks, and non-standard terms. It compares contracts against approved templates and legal standards, flagging deviations for attorney review. The system reduces contract review time by up to 80% while improving accuracy and consistency." },
@@ -200,7 +200,7 @@ const agentCategories: AgentCategory[] = [
     ],
   },
   {
-    icon: ShoppingCart, title: "E-Commerce & Sales AI", tag: "E-Commerce", img: "/images/card-ecommerce.jpg",
+    icon: ShoppingCart, title: "E-Commerce & Sales AI", tag: "E-Commerce", img: "/images/card-ecommerce.jpg", gradient: "from-[#c0e000] to-[#a0c000]",
     desc: "Product recommendation engines, dynamic pricing agents, customer behavior analytics, and automated marketing workflows.",
     agents: [
       { name: "Product Recommendation Engine", shortDesc: "Personalized product suggestions using collaborative filtering", fullDesc: "A recommendation agent that analyzes browsing history, purchase patterns, and customer preferences to deliver personalized product suggestions. It increases average order value by 15-30% through cross-selling and up-selling recommendations powered by collaborative and content-based filtering algorithms." },
@@ -680,9 +680,8 @@ function AgentsSection() {
 
         <div className="grid lg:grid-cols-5 gap-8 items-start">
           <div className="lg:col-span-2">
-            <AnimatePresence mode="wait">
-              <motion.div key={activeCategory} initial={{ opacity: 0, x: -30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 30 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }} className="sticky top-28">
-                <motion.div whileHover={{ scale: 1.02 }} transition={{ duration: 0.4 }} className="relative rounded-2xl overflow-hidden mb-5 group">
+            <div key={activeCategory} className="sticky top-28 tab-in">
+              <motion.div whileHover={{ scale: 1.02 }} transition={{ duration: 0.4 }} className="relative rounded-2xl overflow-hidden mb-5 group">
                   <Image src={active.img} alt={active.title} width={600} height={500} className="w-full h-64 sm:h-72 lg:h-80 object-cover transition-transform duration-700 group-hover:scale-105" />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#0a1120] via-[#0a1120]/40 to-transparent" />
                   <div className="absolute top-4 right-4">
@@ -698,13 +697,11 @@ function AgentsSection() {
                   <span className="w-2 h-2 rounded-full bg-[#a0c000] animate-pulse" />
                   {active.agents.length} agents available
                 </div>
-              </motion.div>
-            </AnimatePresence>
+              </div>
           </div>
 
           <div className="lg:col-span-3">
-            <AnimatePresence mode="wait">
-              <motion.div key={activeCategory} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.3 }} className="grid sm:grid-cols-2 gap-4">
+            <div key={activeCategory} className="grid sm:grid-cols-2 gap-4 tab-in-up">
                 {active.agents.map((agent, i) => (
                   <motion.div key={agent.name} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: i * 0.06 }}>
                     <BorderGlow
@@ -736,8 +733,7 @@ function AgentsSection() {
                     </BorderGlow>
                   </motion.div>
                 ))}
-              </motion.div>
-            </AnimatePresence>
+              </div>
             <FadeIn delay={0.4} className="mt-8 text-center">
               <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
                 <Button asChild variant="outline" className="border-[#a0c000]/25 text-[#c0e000] hover:bg-[#a0c000]/10 hover:text-[#c0e000] group"><a href="#contact">Discuss Custom Agents <ChevronRight className="ml-1 w-4 h-4 group-hover:translate-x-0.5 transition-transform" /></a></Button>
