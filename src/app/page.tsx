@@ -259,11 +259,21 @@ function Navbar() {
     { label: "Contact", href: "#contact" },
   ];
 
+  const scrollToSection = (e: React.MouseEvent, href: string) => {
+    e.preventDefault();
+    setMobileOpen(false);
+    const el = document.querySelector<HTMLElement>(href);
+    if (!el) return;
+    const y = el.getBoundingClientRect().top + window.scrollY - 80;
+    window.scrollTo({ top: Math.max(y, 0), behavior: "smooth" });
+    history.replaceState(null, "", href);
+  };
+
   return (
     <motion.nav className="fixed top-0 left-0 right-0 z-50 backdrop-blur-2xl" style={{ backgroundColor: navBg, borderBottom: `1px solid`, borderBottomColor: navBorder }}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16 sm:h-20">
-          <motion.a href="#hero" className="flex items-center gap-3 group" style={{ scale: logoScale }} whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
+          <motion.a href="#hero" onClick={(e) => scrollToSection(e, "#hero")} className="flex items-center gap-3 group" style={{ scale: logoScale }} whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
             <div className="relative">
               <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white flex items-center justify-center overflow-hidden shadow-lg shadow-black/20 ring-1 ring-white/10">
                 <Image src="/images/bins-logo_ai.png" alt="BinS AI" width={40} height={40} className="relative z-10" />
@@ -278,14 +288,14 @@ function Navbar() {
 
           <div className="hidden lg:flex items-center gap-1">
             {links.map((l) => (
-              <motion.a key={l.href} href={l.href} className="relative px-4 py-2 text-sm text-slate-400 hover:text-[#c0e000] transition-colors group" whileHover={{ y: -1 }}>
+              <motion.a key={l.href} href={l.href} onClick={(e) => scrollToSection(e, l.href)} className="relative px-4 py-2 text-sm text-slate-400 hover:text-[#c0e000] transition-colors group" whileHover={{ y: -1 }}>
                 {l.label}
                 <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-0 h-[2px] bg-gradient-to-r from-[#a0c000] to-[#c0e000] group-hover:w-3/4 transition-all duration-300 rounded-full" />
               </motion.a>
             ))}
             <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} className="ml-4">
               <Button asChild className="bg-gradient-to-r from-[#a0c000] to-[#7a9a00] hover:from-[#c0e000] hover:to-[#a0c000] text-[#04080f] font-bold text-sm px-6 shadow-lg shadow-[#a0c000]/25 hover:shadow-[#a0c000]/40 transition-shadow">
-                <a href="#contact">Start a Project <ArrowRight className="ml-2 w-3.5 h-3.5" /></a>
+                <a href="#contact" onClick={(e) => scrollToSection(e, "#contact")}>Start a Project <ArrowRight className="ml-2 w-3.5 h-3.5" /></a>
               </Button>
             </motion.div>
           </div>
@@ -297,13 +307,13 @@ function Navbar() {
       </div>
 
       <AnimatePresence>{mobileOpen && (
-        <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="lg:hidden bg-[#060d18]/98 backdrop-blur-2xl border-t border-[#a0c000]/8 overflow-hidden">
+        <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }} className="lg:hidden bg-[#060d18]/98 backdrop-blur-2xl border-t border-[#a0c000]/8 overflow-hidden">
           <div className="px-6 py-4 space-y-1">
             {links.map((l, i) => (
-              <motion.a key={l.href} href={l.href} onClick={() => setMobileOpen(false)} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.05 }} className="block py-3 text-sm text-slate-300 hover:text-[#c0e000] transition-colors border-b border-white/5 font-medium">{l.label}</motion.a>
+              <motion.a key={l.href} href={l.href} onClick={(e) => scrollToSection(e, l.href)} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.05 }} className="block py-3 text-sm text-slate-300 hover:text-[#c0e000] transition-colors border-b border-white/5 font-medium">{l.label}</motion.a>
             ))}
             <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="pt-4">
-              <Button asChild className="w-full bg-gradient-to-r from-[#a0c000] to-[#7a9a00] text-[#04080f] font-bold text-sm"><a href="#contact" onClick={() => setMobileOpen(false)}>Start a Project</a></Button>
+              <Button asChild className="w-full bg-gradient-to-r from-[#a0c000] to-[#7a9a00] text-[#04080f] font-bold text-sm"><a href="#contact" onClick={(e) => scrollToSection(e, "#contact")}>Start a Project</a></Button>
             </motion.div>
           </div>
         </motion.div>
@@ -451,7 +461,7 @@ function TrustedBySection() {
 
 function AboutSection() {
   return (
-    <section id="about" className="py-24 sm:py-32 relative overflow-hidden">
+    <section id="about" className="py-24 sm:py-32 relative overflow-hidden scroll-mt-24">
       <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-[#a0c000]/4 rounded-full blur-[140px]" />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
         <div className="grid lg:grid-cols-2 gap-16 items-center">
@@ -547,7 +557,7 @@ function ServiceDetailPopup({ service, open, onClose }: { service: typeof servic
 function ServicesSection() {
   const [selectedService, setSelectedService] = useState<typeof services[0] | null>(null);
   return (
-    <section id="services" className="py-24 sm:py-32 relative overflow-hidden">
+    <section id="services" className="py-24 sm:py-32 relative overflow-hidden scroll-mt-24">
       <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#a0c000]/[0.015] to-transparent" />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
         <FadeIn className="text-center mb-16">
@@ -649,7 +659,7 @@ function AgentsSection() {
   const active = agentCategories[activeCategory];
 
   return (
-    <section id="agents" className="py-24 sm:py-32 relative overflow-hidden">
+    <section id="agents" className="py-24 sm:py-32 relative overflow-hidden scroll-mt-24">
       <div className="absolute inset-0 dot-grid opacity-40" />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
         <FadeIn className="text-center mb-16">
@@ -744,7 +754,7 @@ function AgentsSection() {
 
 function ProcessSection() {
   return (
-    <section id="process" className="py-24 sm:py-32 relative overflow-hidden">
+    <section id="process" className="py-24 sm:py-32 relative overflow-hidden scroll-mt-24">
       <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#a0c000]/[0.015] to-transparent" />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
         <FadeIn className="text-center mb-16">
@@ -900,7 +910,7 @@ function WhyUsSection() {
 
 function CTASection() {
   return (
-    <section id="contact" className="py-24 sm:py-32 relative overflow-hidden">
+    <section id="contact" className="py-24 sm:py-32 relative overflow-hidden scroll-mt-24">
       <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#a0c000]/4 to-transparent" />
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[700px] bg-[#a0c000]/6 rounded-full blur-[160px]" />
       <div className="absolute top-1/2 left-1/4 w-[300px] h-[300px] bg-[#c0e000]/4 rounded-full blur-[100px] orb-2" />
