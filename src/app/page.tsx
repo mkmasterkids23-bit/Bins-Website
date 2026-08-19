@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useEffect, useState, useRef, Component } from "react";
 import { motion, useInView, useScroll, useTransform, AnimatePresence } from "framer-motion";
 import {
   Bot, Brain, ArrowRight, CheckCircle2, ChevronRight, Factory,
@@ -11,9 +11,13 @@ import {
   Monitor, Cpu, Database, ArrowUp, ExternalLink, Settings, Eye,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import Image from "next/image";
+import Lightfall from "@/components/Lightfall";
+import BorderGlow from "@/components/BorderGlow";
+
+const brandGlowColors = ["#c0e000", "#a0c000", "#10B981"];
 
 /* ═══════════ ANIMATION HELPERS ═══════════ */
 
@@ -308,63 +312,72 @@ function Navbar() {
   );
 }
 
-function ParticleCanvas() {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    let animId: number;
-    let particles: { x: number; y: number; vx: number; vy: number; r: number; o: number }[] = [];
-    const resize = () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; };
-    resize();
-    window.addEventListener("resize", resize);
-    const count = Math.min(80, Math.floor(window.innerWidth / 18));
-    for (let i = 0; i < count; i++) {
-      particles.push({ x: Math.random() * canvas.width, y: Math.random() * canvas.height, vx: (Math.random() - 0.5) * 0.4, vy: (Math.random() - 0.5) * 0.4, r: Math.random() * 2 + 0.5, o: Math.random() * 0.5 + 0.1 });
-    }
-    const draw = () => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      for (let i = 0; i < particles.length; i++) {
-        const p = particles[i];
-        p.x += p.vx; p.y += p.vy;
-        if (p.x < 0 || p.x > canvas.width) p.vx *= -1;
-        if (p.y < 0 || p.y > canvas.height) p.vy *= -1;
-        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(160, 192, 0, ${p.o})`; ctx.fill();
-        for (let j = i + 1; j < particles.length; j++) {
-          const q = particles[j];
-          const dx = p.x - q.x, dy = p.y - q.y, dist = Math.sqrt(dx * dx + dy * dy);
-          if (dist < 160) {
-            ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y);
-            ctx.strokeStyle = `rgba(160, 192, 0, ${0.08 * (1 - dist / 160)})`; ctx.lineWidth = 0.5; ctx.stroke();
-          }
-        }
-      }
-      animId = requestAnimationFrame(draw);
-    };
-    draw();
-    return () => { cancelAnimationFrame(animId); window.removeEventListener("resize", resize); };
-  }, []);
-  return <canvas ref={canvasRef} className="absolute inset-0 z-[2] pointer-events-none" />;
+function supportsWebGL() {
+  if (typeof window === "undefined") return false;
+  try {
+    const c = document.createElement("canvas");
+    return !!(c.getContext("webgl") || c.getContext("experimental-webgl"));
+  } catch {
+    return false;
+  }
+}
+
+class LightfallBoundary extends Component<{ children: React.ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
 }
 
 function HeroSection() {
   const { scrollY } = useScroll();
+  const [showLightfall, setShowLightfall] = useState(false);
+  const [heroVisible, setHeroVisible] = useState(true);
+  useEffect(() => {
+    if (supportsWebGL()) setShowLightfall(true);
+    const hero = document.getElementById("hero");
+    if (!hero) return;
+    const io = new IntersectionObserver(([entry]) => setHeroVisible(entry.isIntersecting), { threshold: 0.05 });
+    io.observe(hero);
+    return () => io.disconnect();
+  }, []);
   const heroOpacity = useTransform(scrollY, [0, 600], [1, 0]);
   const heroScale = useTransform(scrollY, [0, 600], [1, 0.92]);
   const heroY = useTransform(scrollY, [0, 600], [0, 80]);
 
   return (
     <section id="hero" className="relative min-h-screen flex items-center justify-center overflow-hidden">
-      {/* Hero BG image with Ken Burns */}
+      {/* Lightfall animated background */}
       <div className="absolute inset-0">
-        <Image src="/images/hero-robot.jpg" alt="" fill className="object-cover object-center hero-ken-burns opacity-40" priority />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#04080f]/60 via-[#04080f]/80 to-[#04080f]" />
+        {showLightfall && (
+          <LightfallBoundary>
+            <Lightfall
+              colors={["#c0e000", "#a0c000", "#7a9a00", "#10B981"]}
+              backgroundColor="#0b1a12"
+              speed={0.3}
+              streakCount={8}
+              streakWidth={1}
+              streakLength={1}
+              glow={0.9}
+              density={1}
+              twinkle={1}
+              zoom={2}
+              backgroundGlow={1}
+              opacity={1}
+              mouseInteraction={true}
+              mouseStrength={1}
+              mouseRadius={0.6}
+              paused={!heroVisible}
+              dpr={Math.min(2, typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1)}
+            />
+          </LightfallBoundary>
+        )}
+        <div className="absolute inset-0 bg-gradient-to-b from-[#04080f]/55 via-[#04080f]/70 to-[#04080f]" />
       </div>
       <div className="absolute inset-0 hero-grid" />
-      <ParticleCanvas />
       <div className="absolute top-1/4 left-1/6 w-[500px] h-[500px] rounded-full bg-[#a0c000]/6 blur-[120px] orb-1" />
       <div className="absolute bottom-1/4 right-1/6 w-[400px] h-[400px] rounded-full bg-[#c0e000]/4 blur-[100px] orb-2" />
       <div className="absolute top-1/2 right-1/3 w-[300px] h-[300px] rounded-full bg-[#7a9a00]/5 blur-[80px] orb-3" />
@@ -547,21 +560,34 @@ function ServicesSection() {
         <StaggerContainer className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
           {services.map((s) => (
             <StaggerItem key={s.title}>
-              <Card className="card-hover img-card-overlay bg-[#0a1120] border-white/5 h-full group rounded-2xl cursor-pointer" onClick={() => setSelectedService(s)}>
-                <div className="absolute inset-0 z-0"><Image src={s.img} alt={s.title} fill className="object-cover" /></div>
-                <CardContent className="relative z-10 p-6 sm:p-7 flex flex-col h-full min-h-[280px] justify-end">
-                  <div className="mb-4">
-                    <motion.div whileHover={{ rotate: 5, scale: 1.1 }} className="w-12 h-12 rounded-xl bg-[#a0c000]/10 backdrop-blur-md border border-[#a0c000]/15 flex items-center justify-center mb-4 transition-all">
-                      <s.icon className="w-6 h-6 text-[#c0e000]" />
-                    </motion.div>
-                    <h3 className="font-display font-bold text-lg mb-2 text-white group-hover:text-[#c0e000] transition-colors">{s.title}</h3>
-                    <p className="text-sm text-slate-400 leading-relaxed line-clamp-3">{s.desc}</p>
-                  </div>
-                  <div className="mt-auto pt-3 flex items-center gap-1.5 text-xs text-[#a0c000] opacity-0 group-hover:opacity-100 translate-y-2 group-hover:translate-y-0 transition-all duration-500">
-                    Learn more <ArrowUpRight className="w-3 h-3" />
-                  </div>
-                </CardContent>
-              </Card>
+              <BorderGlow
+                className="card-hover h-full group cursor-pointer rounded-2xl"
+                colors={brandGlowColors}
+                backgroundColor="#0a1120"
+                borderRadius={20}
+                glowColor="85 80 42"
+                edgeSensitivity={30}
+                glowRadius={12}
+                glowIntensity={1.1}
+                coneSpread={25}
+                onClick={() => setSelectedService(s)}
+              >
+                <div className="img-card-overlay relative flex flex-col h-full">
+                  <div className="absolute inset-0 z-0"><Image src={s.img} alt={s.title} fill className="object-cover" /></div>
+                  <CardContent className="relative z-10 p-6 sm:p-7 flex flex-col h-full min-h-[280px] justify-end">
+                    <div className="mb-4">
+                      <motion.div whileHover={{ rotate: 5, scale: 1.1 }} className="w-12 h-12 rounded-xl bg-[#a0c000]/10 backdrop-blur-md border border-[#a0c000]/15 flex items-center justify-center mb-4 transition-all">
+                        <s.icon className="w-6 h-6 text-[#c0e000]" />
+                      </motion.div>
+                      <h3 className="font-display font-bold text-lg mb-2 text-white group-hover:text-[#c0e000] transition-colors">{s.title}</h3>
+                      <p className="text-sm text-slate-400 leading-relaxed line-clamp-3">{s.desc}</p>
+                    </div>
+                    <div className="mt-auto pt-3 flex items-center gap-1.5 text-xs text-[#a0c000] opacity-0 group-hover:opacity-100 translate-y-2 group-hover:translate-y-0 transition-all duration-500">
+                      Learn more <ArrowUpRight className="w-3 h-3" />
+                    </div>
+                  </CardContent>
+                </div>
+              </BorderGlow>
             </StaggerItem>
           ))}
         </StaggerContainer>
@@ -673,7 +699,18 @@ function AgentsSection() {
               <motion.div key={activeCategory} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.3 }} className="grid sm:grid-cols-2 gap-4">
                 {active.agents.map((agent, i) => (
                   <motion.div key={agent.name} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: i * 0.06 }}>
-                    <Card className="card-hover bg-[#0a1120] border-white/5 h-full group cursor-pointer" onClick={() => setSelectedAgent(agent)}>
+                    <BorderGlow
+                      className="card-hover h-full group cursor-pointer rounded-2xl"
+                      colors={brandGlowColors}
+                      backgroundColor="#0a1120"
+                      borderRadius={20}
+                      glowColor="85 80 42"
+                      edgeSensitivity={30}
+                      glowRadius={12}
+                      glowIntensity={1.1}
+                      coneSpread={25}
+                      onClick={() => setSelectedAgent(agent)}
+                    >
                       <CardContent className="p-5 flex flex-col h-full">
                         <div className="flex items-start gap-3 mb-3">
                           <motion.div whileHover={{ rotate: 10, scale: 1.15 }} className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#a0c000]/12 to-[#c0e000]/5 flex items-center justify-center flex-shrink-0 border border-[#a0c000]/8"><Bot className="w-5 h-5 text-[#c0e000]" /></motion.div>
@@ -688,7 +725,7 @@ function AgentsSection() {
                           <ArrowUpRight className="w-3.5 h-3.5 text-slate-600 group-hover:text-[#a0c000] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
                         </div>
                       </CardContent>
-                    </Card>
+                    </BorderGlow>
                   </motion.div>
                 ))}
               </motion.div>
@@ -754,14 +791,24 @@ function DeliveryModelSection() {
             { icon: Workflow, title: "Working Side by Side", desc: "The combination of human creativity and AI efficiency. Our delivery model ensures faster development cycles, higher quality outputs, and continuous improvement.", tech: "Human + AI" },
           ].map((item) => (
             <StaggerItem key={item.title}>
-              <Card className="card-hover bg-[#0a1120] border-white/5 text-center h-full group rounded-2xl">
+              <BorderGlow
+                className="card-hover h-full group rounded-2xl text-center"
+                colors={brandGlowColors}
+                backgroundColor="#0a1120"
+                borderRadius={20}
+                glowColor="85 80 42"
+                edgeSensitivity={30}
+                glowRadius={12}
+                glowIntensity={1.1}
+                coneSpread={25}
+              >
                 <CardContent className="p-8">
                   <motion.div whileHover={{ rotate: 10, scale: 1.1 }} className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#a0c000]/12 to-[#c0e000]/5 flex items-center justify-center mx-auto mb-6 group-hover:shadow-xl group-hover:shadow-[#a0c000]/10 transition-all border border-[#a0c000]/8"><item.icon className="w-8 h-8 text-[#c0e000]" /></motion.div>
                   <Badge className="bg-[#a0c000]/8 text-[#c0e000] text-xs border border-[#a0c000]/15 mb-4">{item.tech}</Badge>
                   <h3 className="font-display font-bold text-lg mb-3 text-white">{item.title}</h3>
                   <p className="text-sm text-slate-400 leading-relaxed ">{item.desc}</p>
                 </CardContent>
-              </Card>
+              </BorderGlow>
             </StaggerItem>
           ))}
         </StaggerContainer>
@@ -788,7 +835,17 @@ function TestimonialsSection() {
         <StaggerContainer className="grid md:grid-cols-2 gap-6">
           {testimonials.map((t, i) => (
             <StaggerItem key={i}>
-              <Card className="card-hover bg-[#0a1120] border-white/5 h-full group rounded-2xl">
+              <BorderGlow
+                className="card-hover h-full group rounded-2xl"
+                colors={brandGlowColors}
+                backgroundColor="#0a1120"
+                borderRadius={20}
+                glowColor="85 80 42"
+                edgeSensitivity={30}
+                glowRadius={12}
+                glowIntensity={1.1}
+                coneSpread={25}
+              >
                 <CardContent className="p-6 sm:p-8">
                   <div className="flex gap-1 mb-4">{Array.from({ length: t.stars }).map((_, j) => (<Star key={j} className="w-4 h-4 fill-yellow-500 text-yellow-500" />))}</div>
                   <p className="text-sm text-slate-300 leading-relaxed mb-6 italic ">&ldquo;{t.text}&rdquo;</p>
@@ -797,7 +854,7 @@ function TestimonialsSection() {
                     <div><p className="text-sm font-semibold text-white">{t.name}</p><p className="text-xs text-slate-500">{t.org}</p></div>
                   </div>
                 </CardContent>
-              </Card>
+              </BorderGlow>
             </StaggerItem>
           ))}
         </StaggerContainer>
@@ -817,10 +874,24 @@ function WhyUsSection() {
         <StaggerContainer className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {whyUs.map((item) => (
             <StaggerItem key={item.title}>
-              <motion.div whileHover={{ x: 4, borderColor: "rgba(160,192,0,0.2)" }} className="flex items-start gap-4 p-5 rounded-xl bg-[#0a1120] border border-white/5 transition-all cursor-default group">
-                <motion.div whileHover={{ rotate: 8, scale: 1.1 }} className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#a0c000]/12 to-[#c0e000]/5 flex items-center justify-center flex-shrink-0 group-hover:shadow-lg group-hover:shadow-[#a0c000]/10 transition-all border border-[#a0c000]/8"><item.icon className="w-5 h-5 text-[#c0e000]" /></motion.div>
-                <div><h3 className="font-display font-bold text-sm mb-1 text-white">{item.title}</h3><p className="text-xs text-slate-500 leading-relaxed ">{item.desc}</p></div>
-              </motion.div>
+              <motion.div whileHover={{ x: 4 }} className="h-full">
+                  <BorderGlow
+                    className="h-full group cursor-default rounded-xl"
+                    colors={brandGlowColors}
+                    backgroundColor="#0a1120"
+                    borderRadius={16}
+                    glowColor="85 80 42"
+                    edgeSensitivity={30}
+                    glowRadius={12}
+                    glowIntensity={1}
+                    coneSpread={25}
+                  >
+                    <div className="flex items-start gap-4 p-5">
+                      <motion.div whileHover={{ rotate: 8, scale: 1.1 }} className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#a0c000]/12 to-[#c0e000]/5 flex items-center justify-center flex-shrink-0 group-hover:shadow-lg group-hover:shadow-[#a0c000]/10 transition-all border border-[#a0c000]/8"><item.icon className="w-5 h-5 text-[#c0e000]" /></motion.div>
+                      <div><h3 className="font-display font-bold text-sm mb-1 text-white">{item.title}</h3><p className="text-xs text-slate-500 leading-relaxed ">{item.desc}</p></div>
+                    </div>
+                  </BorderGlow>
+                </motion.div>
             </StaggerItem>
           ))}
         </StaggerContainer>
@@ -856,13 +927,23 @@ function CTASection() {
             { title: "For Partners & Investors", desc: "Back a company with services strength and proven AI delivery across multiple industries.", cta: "Get in Touch" },
           ].map((item) => (
             <StaggerItem key={item.title}>
-              <Card className="card-hover bg-[#0a1120] border-white/5 text-left h-full group rounded-2xl">
+              <BorderGlow
+                className="card-hover h-full group rounded-2xl"
+                colors={brandGlowColors}
+                backgroundColor="#0a1120"
+                borderRadius={20}
+                glowColor="85 80 42"
+                edgeSensitivity={30}
+                glowRadius={12}
+                glowIntensity={1.1}
+                coneSpread={25}
+              >
                 <CardContent className="p-6">
                   <h3 className="font-display font-bold text-sm mb-2 text-white">{item.title}</h3>
                   <p className="text-xs text-slate-500 leading-relaxed mb-4 ">{item.desc}</p>
                   <span className="text-xs text-[#a0c000] font-medium flex items-center gap-1 group-hover:gap-2 transition-all">{item.cta} <ChevronRight className="w-3 h-3" /></span>
                 </CardContent>
-              </Card>
+              </BorderGlow>
             </StaggerItem>
           ))}
         </StaggerContainer>

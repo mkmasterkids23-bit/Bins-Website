@@ -60,3 +60,5 @@ server.log
 # original download archive
 /*.tar
 
+.vercel
+.env*
