@@ -17,6 +17,11 @@ node_modules
 /.next/
 /out/
 
+# deploy artifacts
+/dist/
+/*.zip
+/hero-options/
+
 # production
 /build
 

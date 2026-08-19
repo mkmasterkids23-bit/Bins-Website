@@ -360,8 +360,8 @@ function HeroSection() {
     <section id="hero" className="relative min-h-screen flex items-center justify-center overflow-hidden">
       {/* Hero BG image with Ken Burns */}
       <div className="absolute inset-0">
-        <Image src="/images/hero-ai-bg.png" alt="" fill className="object-cover object-center hero-ken-burns opacity-25" priority />
-        <div className="absolute inset-0 bg-gradient-to-b from-[#04080f]/50 via-[#04080f]/75 to-[#04080f]" />
+        <Image src="/images/hero-robot.jpg" alt="" fill className="object-cover object-center hero-ken-burns opacity-40" priority />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#04080f]/60 via-[#04080f]/80 to-[#04080f]" />
       </div>
       <div className="absolute inset-0 hero-grid" />
       <ParticleCanvas />
