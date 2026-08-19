@@ -290,7 +290,7 @@ function Navbar() {
             </motion.div>
           </div>
 
-          <button className="lg:hidden text-white p-2" onClick={() => setMobileOpen(!mobileOpen)}>
+          <button type="button" aria-label="Toggle menu" aria-expanded={mobileOpen} className="lg:hidden text-white p-2 -mr-2 active:scale-95 transition-transform cursor-pointer" onClick={() => setMobileOpen(!mobileOpen)}>
             <AnimatePresence mode="wait">{mobileOpen ? <X key="x" size={22} /> : <Menu key="m" size={22} />}</AnimatePresence>
           </button>
         </div>
@@ -382,11 +382,9 @@ function HeroSection() {
       <div className="absolute bottom-1/4 right-1/6 w-[400px] h-[400px] rounded-full bg-[#c0e000]/4 blur-[100px] orb-2" />
       <div className="absolute top-1/2 right-1/3 w-[300px] h-[300px] rounded-full bg-[#7a9a00]/5 blur-[80px] orb-3" />
 
-      <motion.div style={{ opacity: heroOpacity, scale: heroScale, y: heroY }} className="relative z-10 max-w-5xl mx-auto px-4 text-center pt-28 pb-20">
+      <motion.div style={{ opacity: heroOpacity, scale: heroScale, y: heroY }} className="relative z-10 w-full max-w-5xl mx-auto px-4 text-center pt-28 pb-20">
         <motion.div initial={{ opacity: 0, y: 20, scale: 0.9 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}>
-          <Badge className="mb-6 border-[#a0c000]/25 text-[#c0e000] bg-[#a0c000]/5 px-4 py-1.5 text-xs tracking-wider uppercase backdrop-blur-sm">
-            <Sparkles className="w-3 h-3 mr-1.5" /> AI Innovation &middot; Agent Development &middot; Consulting
-          </Badge>
+          <Badge className="mb-6 border-[#a0c000]/25 text-[#c0e000] bg-[#a0c000]/5 px-4 py-1.5 text-xs tracking-wider uppercase backdrop-blur-sm max-w-full flex-wrap justify-center text-center"><Sparkles className="w-3 h-3 mr-1.5 flex-shrink-0" /> AI Innovation <span className="mx-1 opacity-60">&middot;</span> Agent Development <span className="mx-1 opacity-60">&middot;</span> Consulting</Badge>
         </motion.div>
 
         <motion.h1 initial={{ opacity: 0, y: 35 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.9, delay: 0.15, ease: [0.22, 1, 0.36, 1] }} className="font-display text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-bold leading-[1.08] tracking-tight mb-6">
