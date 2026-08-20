@@ -253,3 +253,7 @@ body {
 }
 .tab-in { animation: tab-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .tab-in-up { animation: tab-in-up 0.35s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* ─── HIDE HORIZONTAL SCROLLBAR (tab row) ─── */
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
