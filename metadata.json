@@ -1,0 +1,7 @@
+{
+  "name": "LeadTrack CRM",
+  "description": "AI-Native CRM platform centralizing company-client interactions with AI drafting, meeting summarization, deal timeline synthesis, risk detection, and seamless sales-to-support handoffs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
+

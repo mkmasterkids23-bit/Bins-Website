@@ -1,0 +1,428 @@
+import React, { useState, useEffect } from 'react';
+import {
+  CheckSquare,
+  Square,
+  Plus,
+  Calendar,
+  AlertCircle,
+  Clock,
+  CheckCircle2,
+  Trash2,
+  Loader2,
+  Filter,
+  X,
+  ArrowUpRight,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { Task } from '../types';
+
+interface TasksPageProps {
+  onNavigate: (view: string, id?: number) => void;
+}
+
+export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
+  const { authFetch, user } = useAuth();
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState<'pending' | 'completed' | 'all'>('pending');
+  const [priorityFilter, setPriorityFilter] = useState<string>('all');
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+
+  // New task form state
+  const [title, setTitle] = useState('');
+  const [dueDate, setDueDate] = useState('');
+  const [priority, setPriority] = useState<'low' | 'medium' | 'high'>('medium');
+  const [leadId, setLeadId] = useState('');
+  const [availableLeads, setAvailableLeads] = useState<any[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const fetchTasks = async () => {
+    try {
+      setLoading(true);
+      const url = statusFilter === 'all' ? '/api/tasks' : `/api/tasks?status=${statusFilter}`;
+      const [tasksRes, leadsRes] = await Promise.all([
+        authFetch(url),
+        authFetch('/api/leads'),
+      ]);
+
+      if (tasksRes.ok) {
+        const data = await tasksRes.json();
+        setTasks(data.tasks || []);
+      }
+      if (leadsRes.ok) {
+        const data = await leadsRes.json();
+        setAvailableLeads(data.leads || []);
+      }
+    } catch (err) {
+      console.error('Failed to load tasks:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchTasks();
+  }, [statusFilter]);
+
+  const toggleTaskStatus = async (task: Task) => {
+    const newStatus = task.status === 'completed' ? 'pending' : 'completed';
+    // Optimistic UI update
+    setTasks((prev) =>
+      prev.map((t) => (t.id === task.id ? { ...t, status: newStatus } : t))
+    );
+
+    try {
+      const res = await authFetch(`/api/tasks/${task.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      if (!res.ok) {
+        // Revert on failure
+        fetchTasks();
+      }
+    } catch (err) {
+      console.error('Failed to toggle task status:', err);
+      fetchTasks();
+    }
+  };
+
+  const deleteTask = async (taskId: number) => {
+    try {
+      setTasks((prev) => prev.filter((t) => t.id !== taskId));
+      await authFetch(`/api/tasks/${taskId}`, { method: 'DELETE' });
+    } catch (err) {
+      console.error('Failed to delete task:', err);
+      fetchTasks();
+    }
+  };
+
+  const handleCreateTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) {
+      setFormError('Task title is required');
+      return;
+    }
+    setSubmitting(true);
+    setFormError(null);
+    try {
+      const res = await authFetch('/api/tasks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: title.trim(),
+          due_date: dueDate || new Date(Date.now() + 86400000).toISOString().split('T')[0],
+          priority,
+          lead_id: leadId ? Number(leadId) : null,
+          assigned_to: user?.id,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to create task');
+      setIsAddModalOpen(false);
+      setTitle('');
+      setDueDate('');
+      fetchTasks();
+    } catch (err: any) {
+      setFormError(err.message || 'Error creating task');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const filteredTasks = tasks.filter((t) => {
+    if (priorityFilter !== 'all' && t.priority !== priorityFilter) return false;
+    return true;
+  });
+
+  const pendingCount = tasks.filter((t) => t.status === 'pending').length;
+  const completedCount = tasks.filter((t) => t.status === 'completed').length;
+  const highPriorityCount = tasks.filter((t) => t.status === 'pending' && t.priority === 'high').length;
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Tasks & Reminders</h1>
+          <p className="text-sm text-slate-500">
+            Action items, executive follow-ups, and automated meeting commitments
+          </p>
+        </div>
+        <button
+          onClick={() => {
+            setDueDate(new Date(Date.now() + 86400000).toISOString().split('T')[0]);
+            setIsAddModalOpen(true);
+          }}
+          className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-indigo-700 transition-colors self-start"
+        >
+          <Plus className="h-4 w-4" />
+          <span>New Task</span>
+        </button>
+      </div>
+
+      {/* Metrics */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Pending Tasks</span>
+            <Clock className="h-4 w-4 text-amber-500" />
+          </div>
+          <p className="mt-2 text-2xl font-bold text-slate-900">{pendingCount}</p>
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">High Priority</span>
+            <AlertCircle className="h-4 w-4 text-rose-500" />
+          </div>
+          <p className="mt-2 text-2xl font-bold text-rose-600">{highPriorityCount}</p>
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Completed</span>
+            <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+          </div>
+          <p className="mt-2 text-2xl font-bold text-emerald-600">{completedCount}</p>
+        </div>
+      </div>
+
+      {/* Controls & Filter bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-2xs">
+        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+          <button
+            onClick={() => setStatusFilter('pending')}
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+              statusFilter === 'pending'
+                ? 'bg-white text-indigo-700 shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Pending ({pendingCount})
+          </button>
+          <button
+            onClick={() => setStatusFilter('completed')}
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+              statusFilter === 'completed'
+                ? 'bg-white text-indigo-700 shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Completed ({completedCount})
+          </button>
+          <button
+            onClick={() => setStatusFilter('all')}
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+              statusFilter === 'all'
+                ? 'bg-white text-indigo-700 shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            All Tasks
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-medium text-slate-400">Priority:</span>
+          <select
+            value={priorityFilter}
+            onChange={(e) => setPriorityFilter(e.target.value)}
+            className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none"
+          >
+            <option value="all">All Priorities</option>
+            <option value="high">High Priority</option>
+            <option value="medium">Medium Priority</option>
+            <option value="low">Low Priority</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Tasks List */}
+      {loading ? (
+        <div className="flex py-12 items-center justify-center">
+          <Loader2 className="h-6 w-6 animate-spin text-indigo-600" />
+        </div>
+      ) : filteredTasks.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-12 text-center text-sm text-slate-500">
+          No tasks found matching your filter.
+        </div>
+      ) : (
+        <div className="rounded-2xl border border-slate-200 bg-white divide-y divide-slate-100 overflow-hidden shadow-2xs">
+          {filteredTasks.map((t) => {
+            const isCompleted = t.status === 'completed';
+            const isOverdue = !isCompleted && new Date(t.due_date) < new Date(new Date().setHours(0, 0, 0, 0));
+
+            return (
+              <div
+                key={t.id}
+                className={`p-4 flex items-center justify-between gap-4 transition-colors ${
+                  isCompleted ? 'bg-slate-50/60 opacity-70' : 'hover:bg-slate-50'
+                }`}
+              >
+                <div className="flex items-start gap-3.5 min-w-0">
+                  <button
+                    onClick={() => toggleTaskStatus(t)}
+                    className="mt-0.5 text-indigo-600 hover:text-indigo-800 focus:outline-none"
+                  >
+                    {isCompleted ? (
+                      <CheckCircle2 className="h-5 w-5 text-emerald-600 fill-emerald-50" />
+                    ) : (
+                      <Square className="h-5 w-5 text-slate-300 hover:text-indigo-500" />
+                    )}
+                  </button>
+
+                  <div className="min-w-0">
+                    <p
+                      className={`text-sm font-medium ${
+                        isCompleted ? 'line-through text-slate-400' : 'text-slate-900'
+                      }`}
+                    >
+                      {t.title}
+                    </p>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                      <span className="flex items-center gap-1">
+                        <Calendar className="h-3 w-3 text-slate-400" />
+                        <span className={isOverdue ? 'font-bold text-rose-600' : ''}>
+                          Due {t.due_date} {isOverdue && '(Overdue)'}
+                        </span>
+                      </span>
+                      <span>•</span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                          t.priority === 'high'
+                            ? 'bg-rose-50 text-rose-700'
+                            : t.priority === 'medium'
+                            ? 'bg-amber-50 text-amber-700'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {t.priority}
+                      </span>
+                      {t.lead_id && (
+                        <>
+                          <span>•</span>
+                          <button
+                            onClick={() => onNavigate('lead-detail', t.lead_id!)}
+                            className="inline-flex items-center gap-0.5 font-semibold text-indigo-600 hover:underline"
+                          >
+                            <span>Deal: {t.lead_name || `#${t.lead_id}`}</span>
+                            <ArrowUpRight className="h-3 w-3" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => deleteTask(t.id)}
+                    className="rounded-lg p-1.5 text-slate-300 hover:bg-rose-50 hover:text-rose-600 transition-colors"
+                    title="Delete task"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* New Task Modal */}
+      {isAddModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+          <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-slate-100">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+              <h2 className="text-base font-bold text-slate-900">Create Action Item / Task</h2>
+              <button
+                onClick={() => setIsAddModalOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {formError && (
+              <div className="mb-4 rounded-xl bg-red-50 p-3 text-xs text-red-700 border border-red-100">
+                {formError}
+              </div>
+            )}
+
+            <form onSubmit={handleCreateTask} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Task Title *</label>
+                <input
+                  type="text"
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="e.g. Send updated pricing proposal with enterprise SLAs"
+                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Due Date</label>
+                  <input
+                    type="date"
+                    value={dueDate}
+                    onChange={(e) => setDueDate(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 p-2.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Priority</label>
+                  <select
+                    value={priority}
+                    onChange={(e) => setPriority(e.target.value as any)}
+                    className="w-full rounded-xl border border-slate-200 p-2.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                  >
+                    <option value="high">High Priority</option>
+                    <option value="medium">Medium Priority</option>
+                    <option value="low">Low Priority</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Attach to Deal (Optional)</label>
+                <select
+                  value={leadId}
+                  onChange={(e) => setLeadId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 p-2.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                >
+                  <option value="">No deal attached</option>
+                  {availableLeads.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name} - {l.company || 'Private'} (${(l.estimated_value || 0).toLocaleString()})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsAddModalOpen(false)}
+                  className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                  <span>Save Task</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
