@@ -2668,7 +2668,7 @@ export async function createApp() {
       if (!config) {
         runQuery(
           `INSERT INTO sheets_sync_config (id, sheet_url, sheet_name, worksheet_name, auto_sync, show_agent_leads_menu, last_synced_at, total_synced)
-           VALUES (1, 'https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit#gid=0', 'Leads', 'sheet 1', 1, 0, datetime('now'), 0)`
+            VALUES (1, 'https://docs.google.com/spreadsheets/d/1kkl4-WhhSAjASfw_5fKfhp3P-zABcbu-JRGefsls2RY/edit?usp=sharing', 'Leads', 'sheet 1', 1, 1, datetime('now'), 0)`
         );
         config = queryOne('SELECT * FROM sheets_sync_config WHERE id = 1');
       }
