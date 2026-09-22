@@ -3,7 +3,10 @@ import fs from 'fs';
 import path from 'path';
 import bcrypt from 'bcryptjs';
 
-const DB_PATH = path.join(process.cwd(), 'crm.sqlite');
+// On Vercel, use /tmp for persistence across warm function instances
+const DB_PATH = process.env.VERCEL
+  ? '/tmp/crm.sqlite'
+  : path.join(process.cwd(), 'crm.sqlite');
 
 let dbInstance: Database | null = null;
 
@@ -16,12 +19,14 @@ export async function getDb(): Promise<Database> {
     try {
       const buffer = fs.readFileSync(DB_PATH);
       dbInstance = new SQL.Database(buffer);
+      console.log('[DB] Loaded existing database from', DB_PATH);
     } catch (err) {
       console.error('Error loading existing db file, creating new:', err);
       dbInstance = new SQL.Database();
     }
   } else {
     dbInstance = new SQL.Database();
+    console.log('[DB] Created new database at', DB_PATH);
   }
 
   // Enable foreign keys
@@ -37,8 +42,6 @@ export function saveDb(): void {
   try {
     const data = dbInstance.export();
     const buffer = Buffer.from(data);
-    // On Vercel (serverless), file system is ephemeral — skip writing to disk
-    if (process.env.VERCEL) return;
     fs.writeFileSync(DB_PATH, buffer);
   } catch (err) {
     console.error('Failed to persist database:', err);

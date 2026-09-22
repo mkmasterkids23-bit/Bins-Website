@@ -29,6 +29,15 @@ export async function createApp() {
   const app = express();
   app.use(express.json());
 
+  // Disable caching on all API responses to prevent stale data
+  app.use('/api', (req, res, next) => {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
+    res.set('Surrogate-Control', 'no-store');
+    next();
+  });
+
   app.get('/api/health', (req: Request, res: Response) => {
     res.json({ status: 'ok', service: 'LeadTrack CRM' });
   });
