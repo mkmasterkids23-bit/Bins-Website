@@ -6,10 +6,7 @@
   "functions": {
     "api/index.ts": {
       "maxDuration": 30,
-      "includeFiles": [
-        "node_modules/sql.js/dist/**",
-        "crm.sqlite"
-      ]
+      "includeFiles": "node_modules/sql.js/dist/**"
     }
   },
   "rewrites": [
