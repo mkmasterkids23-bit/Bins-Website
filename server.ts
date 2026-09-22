@@ -2776,6 +2776,18 @@ export async function createApp() {
     }
   });
 
+  // Clear all rows from Google Sheets buffer
+  app.delete('/api/integrations/google-sheets/buffer', authenticateToken, requireAdmin, (req: Request, res: Response) => {
+    try {
+      runQuery('DELETE FROM sheets_buffer', []);
+      runQuery("UPDATE sheets_sync_config SET total_synced = 0, last_synced_at = NULL WHERE id = 1", []);
+      saveDb();
+      res.json({ success: true, message: 'All buffer rows cleared' });
+    } catch (err) {
+      res.status(500).json({ error: 'Failed to clear buffer' });
+    }
+  });
+
   // Sync / promote rows from Google Sheets (Leads / sheet 1) into active CRM leads
   app.post('/api/integrations/google-sheets/sync', authenticateToken, async (req: Request, res: Response) => {
     try {
