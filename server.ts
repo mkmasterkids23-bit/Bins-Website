@@ -2,7 +2,6 @@ import express, { Request, Response } from 'express';
 import path from 'path';
 import bcrypt from 'bcryptjs';
 import dotenv from 'dotenv';
-import { createServer as createViteServer } from 'vite';
 import { getDb, queryAll, queryOne, runQuery, clearAllBusinessData } from './server/db.js';
 import { evaluateLeadAssignment } from './server/ruleEngine.js';
 import { triggerEmailWorkflows, formatTemplate } from './server/emailEngine.js';
@@ -3048,7 +3047,8 @@ export async function createApp() {
   // ==========================================
   // VITE MIDDLEWARE SETUP
   // ==========================================
-  if (process.env.NODE_ENV !== 'production') {
+  if (process.env.NODE_ENV !== 'production' && !process.env.VERCEL) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -3058,15 +3058,6 @@ export async function createApp() {
     const distPath = path.join(process.cwd(), 'dist');
     app.use(express.static(distPath));
     app.get('*', (req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
-    });
-  }
-
-  // Serve static frontend in production
-  if (process.env.NODE_ENV === 'production' || process.env.VERCEL) {
-    const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (req: Request, res: Response) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
