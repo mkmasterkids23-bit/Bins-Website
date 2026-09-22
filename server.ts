@@ -369,6 +369,17 @@ export async function createApp() {
     res.json({ leads });
   });
 
+  app.get('/api/leads/deleted', authenticateToken, requireAdmin, (req: Request, res: Response) => {
+    const leads = queryAll(
+      `SELECT l.*, u.name as assigned_to_name, u.email as assigned_to_email
+       FROM leads l
+       LEFT JOIN users u ON l.assigned_to = u.id
+       WHERE l.deleted_at IS NOT NULL
+       ORDER BY l.deleted_at DESC`
+    );
+    res.json({ leads });
+  });
+
   app.get('/api/leads/:id', authenticateToken, (req: Request, res: Response) => {
     const leadId = Number(req.params.id);
     const user = req.user!;
@@ -742,17 +753,6 @@ export async function createApp() {
     );
 
     res.json({ success: true, message: 'Lead moved to deleted leads' });
-  });
-
-  app.get('/api/leads/deleted', authenticateToken, requireAdmin, (req: Request, res: Response) => {
-    const leads = queryAll(
-      `SELECT l.*, u.name as assigned_to_name, u.email as assigned_to_email
-       FROM leads l
-       LEFT JOIN users u ON l.assigned_to = u.id
-       WHERE l.deleted_at IS NOT NULL
-       ORDER BY l.deleted_at DESC`
-    );
-    res.json({ leads });
   });
 
   app.patch('/api/leads/:id/restore', authenticateToken, requireAdmin, (req: Request, res: Response) => {
