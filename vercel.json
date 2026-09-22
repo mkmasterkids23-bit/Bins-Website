@@ -1,7 +1,6 @@
 {
   "version": 2,
   "installCommand": "npm install",
-  "buildCommand": "npx vite build && node -e \"console.log(JSON.stringify({status:'build-ok'}))\"",
-  "outputDirectory": "dist",
+  "buildCommand": "npx vite build",
   "framework": "vite"
 }
