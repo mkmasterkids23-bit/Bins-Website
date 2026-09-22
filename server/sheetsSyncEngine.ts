@@ -353,11 +353,14 @@ export async function fetchFromGoogleSheet(): Promise<{
     else if (h.includes('mark') || h.includes('lead')) colMap['mark_lead'] = i;
   });
 
-  // Get existing sheet_row_ids to skip duplicates
-  const existingRows = queryAll<{ sheet_row_id: string }>(
-    'SELECT sheet_row_id FROM sheets_buffer'
+  // Get existing sheet_row_ids AND names to skip duplicates
+  const existingRows = queryAll<{ sheet_row_id: string; name: string }>(
+    'SELECT sheet_row_id, name FROM sheets_buffer'
   );
   const existingIds = new Set(existingRows.map((r) => r.sheet_row_id));
+  const existingNames = new Set(
+    existingRows.map((r) => r.name.toLowerCase().trim())
+  );
 
   const newRows: SheetRow[] = [];
   let duplicatesSkipped = 0;
@@ -365,8 +368,10 @@ export async function fetchFromGoogleSheet(): Promise<{
   for (let i = 1; i < lines.length; i++) {
     const cols = parseCSVLine(lines[i]);
     const sheetRowId = `R${i}_${cols[colMap['id'] ?? 0] || 'NA'}`;
+    const leadName = (cols[colMap['name'] ?? 2] || '').toLowerCase().trim();
 
-    if (existingIds.has(sheetRowId)) {
+    // Skip if sheet_row_id already exists OR if a lead with the same name already exists
+    if (existingIds.has(sheetRowId) || (leadName && existingNames.has(leadName))) {
       duplicatesSkipped++;
       continue;
     }
@@ -382,6 +387,8 @@ export async function fetchFromGoogleSheet(): Promise<{
 
     const created = addNewSheetRow(row);
     newRows.push(created);
+    // Track this name to catch duplicates within the same sheet
+    if (leadName) existingNames.add(leadName);
   }
 
   // Update sync config

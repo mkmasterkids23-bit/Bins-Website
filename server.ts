@@ -2674,7 +2674,15 @@ export async function createApp() {
       }
 
       const logs = queryAll('SELECT * FROM sheets_sync_logs ORDER BY created_at DESC LIMIT 20');
-      const buffer = queryAll('SELECT * FROM sheets_buffer ORDER BY created_at DESC LIMIT 100');
+      // Deduplicate buffer by name — keep only the latest entry per lead name
+      const allBuffer = queryAll('SELECT * FROM sheets_buffer ORDER BY created_at DESC LIMIT 200');
+      const seenNames = new Set<string>();
+      const buffer = allBuffer.filter((row: any) => {
+        const key = (row.name || '').toLowerCase().trim();
+        if (!key || seenNames.has(key)) return false;
+        seenNames.add(key);
+        return true;
+      });
       const pendingSyncCount = queryOne<{ count: number }>('SELECT COUNT(*) as count FROM sheets_buffer WHERE synced = 0')?.count || 0;
 
       res.json({ config, logs, buffer, pendingSyncCount });
@@ -2788,6 +2796,24 @@ export async function createApp() {
     }
   });
 
+  // Remove duplicate rows from buffer (keep latest per name)
+  app.post('/api/integrations/google-sheets/dedup', authenticateToken, requireAdmin, (req: Request, res: Response) => {
+    try {
+      // Find duplicate names, keep only the one with the highest id
+      runQuery(`
+        DELETE FROM sheets_buffer
+        WHERE id NOT IN (
+          SELECT MAX(id) FROM sheets_buffer GROUP BY LOWER(TRIM(name))
+        )
+      `, []);
+      saveDb();
+      const remaining = queryOne<{ count: number }>('SELECT COUNT(*) as count FROM sheets_buffer');
+      res.json({ success: true, remaining: remaining?.count || 0 });
+    } catch (err) {
+      res.status(500).json({ error: 'Failed to deduplicate buffer' });
+    }
+  });
+
   // Sync / promote rows from Google Sheets (Leads / sheet 1) into active CRM leads
   app.post('/api/integrations/google-sheets/sync', authenticateToken, async (req: Request, res: Response) => {
     try {
@@ -2807,6 +2833,14 @@ export async function createApp() {
   app.post('/api/integrations/google-sheets/fetch-sheet', authenticateToken, async (req: Request, res: Response) => {
     try {
       const result = await fetchFromGoogleSheet();
+      // Auto-dedup: remove duplicate rows (keep latest per name)
+      runQuery(`
+        DELETE FROM sheets_buffer
+        WHERE id NOT IN (
+          SELECT MAX(id) FROM sheets_buffer GROUP BY LOWER(TRIM(name))
+        )
+      `, []);
+      saveDb();
       res.json({ success: true, ...result });
     } catch (err: any) {
       console.error('Google Sheets fetch error:', err);
