@@ -364,7 +364,7 @@ export async function fetchFromGoogleSheet(): Promise<{
 
   for (let i = 1; i < lines.length; i++) {
     const cols = parseCSVLine(lines[i]);
-    const sheetRowId = cols[colMap['id'] ?? 0] || `ROW-${i}`;
+    const sheetRowId = `R${i}_${cols[colMap['id'] ?? 0] || 'NA'}`;
 
     if (existingIds.has(sheetRowId)) {
       duplicatesSkipped++;
