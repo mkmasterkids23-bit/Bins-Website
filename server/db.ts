@@ -331,6 +331,11 @@ function initSchemaAndSeed(db: Database) {
     db.run(`ALTER TABLE leads ADD COLUMN handoff_packet TEXT;`);
   } catch (e) {}
 
+  // Soft delete support
+  try {
+    db.run(`ALTER TABLE leads ADD COLUMN deleted_at DATETIME;`);
+  } catch (e) {}
+
   try {
     db.run(`ALTER TABLE activity_log ADD COLUMN type TEXT DEFAULT 'note';`);
   } catch (e) {}

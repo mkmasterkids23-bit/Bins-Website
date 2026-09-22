@@ -326,7 +326,7 @@ export async function createApp() {
       LEFT JOIN users u ON l.assigned_to = u.id
       LEFT JOIN companies c ON l.company_id = c.id
       LEFT JOIN contacts ct ON l.contact_id = ct.id
-      WHERE 1=1
+      WHERE 1=1 AND l.deleted_at IS NULL
     `;
     const params: any[] = [];
 
@@ -720,6 +720,58 @@ export async function createApp() {
     );
 
     res.status(201).json({ success: true, note: createdNote });
+  });
+
+  // ==========================================
+  // SOFT DELETE / RESTORE LEADS (Admin Only)
+  // ==========================================
+  app.delete('/api/leads/:id', authenticateToken, requireAdmin, (req: Request, res: Response) => {
+    const leadId = Number(req.params.id);
+    const lead = queryOne<any>('SELECT * FROM leads WHERE id = ? AND deleted_at IS NULL', [leadId]);
+    if (!lead) {
+      res.status(404).json({ error: 'Lead not found' });
+      return;
+    }
+
+    runQuery("UPDATE leads SET deleted_at = datetime('now'), updated_at = datetime('now') WHERE id = ?", [leadId]);
+
+    runQuery(
+      `INSERT INTO activity_log (lead_id, author_id, note, created_at)
+       VALUES (?, ?, ?, datetime('now'))`,
+      [leadId, req.user!.id, `Lead soft-deleted by ${req.user!.name}.`]
+    );
+
+    res.json({ success: true, message: 'Lead moved to deleted leads' });
+  });
+
+  app.get('/api/leads/deleted', authenticateToken, requireAdmin, (req: Request, res: Response) => {
+    const leads = queryAll(
+      `SELECT l.*, u.name as assigned_to_name, u.email as assigned_to_email
+       FROM leads l
+       LEFT JOIN users u ON l.assigned_to = u.id
+       WHERE l.deleted_at IS NOT NULL
+       ORDER BY l.deleted_at DESC`
+    );
+    res.json({ leads });
+  });
+
+  app.patch('/api/leads/:id/restore', authenticateToken, requireAdmin, (req: Request, res: Response) => {
+    const leadId = Number(req.params.id);
+    const lead = queryOne<any>('SELECT * FROM leads WHERE id = ? AND deleted_at IS NOT NULL', [leadId]);
+    if (!lead) {
+      res.status(404).json({ error: 'Deleted lead not found' });
+      return;
+    }
+
+    runQuery("UPDATE leads SET deleted_at = NULL, updated_at = datetime('now') WHERE id = ?", [leadId]);
+
+    runQuery(
+      `INSERT INTO activity_log (lead_id, author_id, note, created_at)
+       VALUES (?, ?, ?, datetime('now'))`,
+      [leadId, req.user!.id, `Lead restored by ${req.user!.name}.`]
+    );
+
+    res.json({ success: true, message: 'Lead restored successfully' });
   });
 
   // Bulk Operations API for high team productivity

@@ -21,6 +21,7 @@ import {
   Download,
   MessageSquare,
   FileSpreadsheet,
+  Trash2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Lead, LeadStatus, LeadRegion, User as UserType } from '../types';
@@ -186,6 +187,20 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
       }
     } catch (err) {
       console.error('Failed to reassign lead:', err);
+    }
+  };
+
+  const handleDeleteLead = async (leadId: number, leadName: string) => {
+    if (!isAdmin) return;
+    if (!confirm(`Delete "${leadName}"? This will move it to Deleted Leads.`)) return;
+    try {
+      const res = await authFetch(`/api/leads/${leadId}`, { method: 'DELETE' });
+      if (res.ok) {
+        setLeads((prev) => prev.filter((l) => l.id !== leadId));
+        showToast(`"${leadName}" moved to Deleted Leads`);
+      }
+    } catch (err) {
+      console.error('Failed to delete lead:', err);
     }
   };
 
@@ -795,10 +810,21 @@ export const LeadsPage: React.FC<LeadsPageProps> = ({
 
                     {/* Actions */}
                     <td className="py-3 px-4 text-right">
-                      <span className="text-xs font-medium text-indigo-600 group-hover:text-indigo-800 transition-colors inline-flex items-center gap-1">
-                        <span>View</span>
-                        <ArrowRight className="h-3 w-3" />
-                      </span>
+                      <div className="flex items-center justify-end gap-2">
+                        {isAdmin && (
+                          <button
+                            onClick={(e) => { e.stopPropagation(); handleDeleteLead(lead.id, lead.name); }}
+                            className="text-slate-400 hover:text-rose-600 transition-colors p-1 rounded hover:bg-rose-50"
+                            title="Delete lead"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <span className="text-xs font-medium text-indigo-600 group-hover:text-indigo-800 transition-colors inline-flex items-center gap-1">
+                          <span>View</span>
+                          <ArrowRight className="h-3 w-3" />
+                        </span>
+                      </div>
                     </td>
                   </tr>
                 ))}

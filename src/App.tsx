@@ -25,6 +25,7 @@ import { DealsPage } from './pages/DealsPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { AgentLeadsPage } from './pages/AgentLeadsPage';
+import DeletedLeadsPage from './pages/DeletedLeadsPage';
 import { AIQueryBar } from './components/AIQueryBar';
 import { ArrowLeft, Sparkles, Building2 } from 'lucide-react';
 
@@ -211,6 +212,10 @@ function MainApp() {
               onNavigate={navigateTo}
               onToggleMenu={toggleAgentLeadsMenu}
             />
+          )}
+
+          {activeView === 'deleted-leads' && isAdmin && (
+            <DeletedLeadsPage onNavigate={navigateTo} />
           )}
 
           {activeView === 'deals' && (

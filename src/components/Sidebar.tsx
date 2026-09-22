@@ -14,6 +14,7 @@ import {
   FileText,
   FileSpreadsheet,
   ClipboardList,
+  Trash2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -38,6 +39,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'client-form', label: 'Client Form', icon: ClipboardList },
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'leads', label: 'Leads', icon: Inbox },
+    ...(isAdmin
+      ? [{ id: 'deleted-leads', label: 'Deleted Leads', icon: Trash2 }]
+      : []),
     ...(isAdmin && showAgentLeadsMenu
       ? [
           {
