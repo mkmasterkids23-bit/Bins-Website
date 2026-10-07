@@ -31,16 +31,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const isAdmin = user?.role === 'admin';
 
-  // Admin sees four menus: Leads, Complaints, Employees, Rules.
-  // Employees = team stats + graphs + employee list + per-employee drill-down.
-  // Rules = assignment rules + website-type routing matrix.
-  // Employees also see their own Employees entry (personal progress hub);
-  // admins get the full team view, staff get their own stats + clients + chat.
+  // Full CRM menu for admins: Dashboard, Leads, Complaint System, Deals,
+  // Tasks, Reports, Schedule, Employees, Settings, Rules.
+  // Employees get everything except Rules (admin-only routing config).
+  // Employees menu = team stats + graphs + listing for admins (click one
+  // employee for only their stats + chat history with all clients);
+  // personal progress hub for staff.
   const navItems = isAdmin
     ? [
+        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
         { id: 'leads', label: 'Leads', icon: Inbox },
         { id: 'complaints', label: 'Complaint System', icon: MessageSquareText },
+        { id: 'deals', label: 'Deals', icon: Kanban },
+        { id: 'tasks', label: 'Tasks', icon: CheckSquare },
+        { id: 'reports', label: 'Reports', icon: BarChart3 },
+        { id: 'schedule', label: 'Schedule', icon: CalendarDays },
         { id: 'employees', label: 'Employees', icon: Users },
+        { id: 'settings', label: 'Settings', icon: Settings },
         { id: 'rules', label: 'Rules', icon: Kanban },
       ]
     : [
