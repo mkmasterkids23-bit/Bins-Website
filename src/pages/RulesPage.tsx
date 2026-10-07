@@ -13,12 +13,19 @@ import {
   Check,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { AssignmentRule, User as UserType } from '../types';
+import { useStaffDirectory } from '../hooks/useStaffDirectory';
+import { scopeMatches, subscribeDataChanged } from '../utils/liveSync';
+import { AssignmentRule } from '../types';
+import { WebsiteTypeRoutingPanel } from '../components/WebsiteTypeRoutingPanel';
 
 export const RulesPage: React.FC = () => {
   const { authFetch } = useAuth();
   const [rules, setRules] = useState<AssignmentRule[]>([]);
-  const [employees, setEmployees] = useState<UserType[]>([]);
+  // Live staff directory (admins + employees): admin-created hires appear here
+  // instantly and deleted staff drop out, because the hook refetches /api/users
+  // on every `staff` broadcast. Admins stay selectable so routing rules can
+  // always keep an admin as a required project recipient.
+  const { staff: employees } = useStaffDirectory();
   const [loading, setLoading] = useState(true);
 
   // Modals
@@ -58,22 +65,17 @@ export const RulesPage: React.FC = () => {
     }
   };
 
-  const fetchEmployees = async () => {
-    try {
-      const res = await authFetch('/api/users');
-      if (res.ok) {
-        const data = await res.json();
-        setEmployees((data.users || []).filter((u: UserType) => u.role === 'employee'));
-      }
-    } catch (err) {
-      console.error('Failed to fetch employees:', err);
-    }
-  };
-
   useEffect(() => {
     fetchRules();
-    fetchEmployees();
   }, []);
+
+  useEffect(
+    () =>
+      subscribeDataChanged((scope) => {
+        if (scopeMatches(scope, 'staff')) fetchRules();
+      }),
+    [authFetch]
+  );
 
   const handleToggleActive = async (rule: AssignmentRule) => {
     try {
@@ -247,7 +249,11 @@ export const RulesPage: React.FC = () => {
             setFormData({
               field_name: 'region',
               field_value: '',
-              assign_to_user_id: employees[0]?.id ? String(employees[0].id) : '',
+              assign_to_user_id: (() => {
+                const preferredAdmin = employees.find((e) => e.role === 'admin');
+                const fallback = preferredAdmin || employees[0];
+                return fallback?.id ? String(fallback.id) : '';
+              })(),
               priority: rules.length + 1,
               is_active: true,
             });
@@ -429,7 +435,7 @@ export const RulesPage: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Assign to Employee
+                  Assign to Staff <span className="font-normal text-slate-400">(Admin required — keep an admin routed)</span>
                 </label>
                 <select
                   required
@@ -439,10 +445,10 @@ export const RulesPage: React.FC = () => {
                   }
                   className="w-full rounded-lg border border-slate-300 p-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-hidden"
                 >
-                  <option value="">Select an Employee...</option>
+                  <option value="">Select staff member...</option>
                   {employees.map((emp) => (
                     <option key={emp.id} value={String(emp.id)}>
-                      {emp.name} ({emp.email})
+                      {emp.role === 'admin' ? '⭐ ' : ''}{emp.name} ({emp.email}) — {emp.role}
                     </option>
                   ))}
                 </select>
@@ -495,6 +501,9 @@ export const RulesPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Website Type → Staff Routing matrix (shared panel) */}
+      <WebsiteTypeRoutingPanel />
 
       {/* Delete Confirmation */}
       {showDeleteConfirm && (

@@ -2,19 +2,16 @@ import React, { useState } from 'react';
 import {
   LayoutDashboard,
   Inbox,
-  User,
-  Building2,
+  Users,
   Kanban,
   CheckSquare,
   BarChart3,
   Settings,
   ChevronLeft,
   ChevronRight,
-  Zap,
   FileText,
-  FileSpreadsheet,
-  ClipboardList,
-  Trash2,
+  CalendarDays,
+  MessageSquareText,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -34,32 +31,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const isAdmin = user?.role === 'admin';
 
-  // Navigation items: Agent Leads is only shown to admin when admin adds it to leads to work on
-  const navItems = [
-    { id: 'client-form', label: 'Client Form', icon: ClipboardList },
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'leads', label: 'Leads', icon: Inbox },
-    ...(isAdmin
-      ? [{ id: 'deleted-leads', label: 'Deleted Leads', icon: Trash2 }]
-      : []),
-    ...(isAdmin && showAgentLeadsMenu
-      ? [
-          {
-            id: 'agent-leads',
-            label: 'Agent Leads',
-            icon: FileSpreadsheet,
-            badge: 'sheet 1',
-            accent: 'emerald',
-          },
-        ]
-      : []),
-    { id: 'contacts', label: 'Contacts', icon: User },
-    { id: 'companies', label: 'Companies', icon: Building2 },
-    { id: 'deals', label: 'Deals', icon: Kanban },
-    { id: 'tasks', label: 'Tasks', icon: CheckSquare },
-    { id: 'reports', label: 'Reports', icon: BarChart3 },
-    { id: 'settings', label: 'Settings', icon: Settings },
-  ];
+  // Admin sees four menus: Leads, Complaints, Employees, Rules.
+  // Employees = team stats + graphs + employee list + per-employee drill-down.
+  // Rules = assignment rules + website-type routing matrix.
+  // Employees also see their own Employees entry (personal progress hub);
+  // admins get the full team view, staff get their own stats + clients + chat.
+  const navItems = isAdmin
+    ? [
+        { id: 'leads', label: 'Leads', icon: Inbox },
+        { id: 'complaints', label: 'Complaint System', icon: MessageSquareText },
+        { id: 'employees', label: 'Employees', icon: Users },
+        { id: 'rules', label: 'Rules', icon: Kanban },
+      ]
+    : [
+        { id: 'client-form', label: 'Client Form', icon: FileText },
+      { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+        { id: 'leads', label: 'Leads', icon: Inbox },
+        { id: 'complaints', label: 'Complaint System', icon: MessageSquareText },
+      { id: 'deals', label: 'Deals', icon: Kanban },
+      { id: 'tasks', label: 'Tasks', icon: CheckSquare },
+      { id: 'reports', label: 'Reports', icon: BarChart3 },
+      { id: 'schedule', label: 'Schedule', icon: CalendarDays },
+      { id: 'employees', label: 'Employees', icon: Users },
+      { id: 'settings', label: 'Settings', icon: Settings },
+      ];
 
   return (
     <aside
@@ -75,45 +70,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
             const isActive =
               currentView === item.id ||
               (item.id === 'leads' && currentView === 'lead-detail');
-            const isAgentLead = item.id === 'agent-leads';
 
             return (
               <button
                 key={item.id}
                 onClick={() => onNavigate(item.id)}
                 id={`sidebar-nav-${item.id}`}
-                title={isCollapsed ? `${item.label} (Google Sheet: Leads / sheet 1)` : undefined}
+                title={isCollapsed ? item.label : undefined}
                 className={`group flex w-full items-center rounded-lg px-2.5 py-2 text-xs font-semibold transition-all ${
                   isCollapsed ? 'justify-center' : 'justify-between'
                 } ${
                   isActive
-                    ? isAgentLead
-                      ? 'bg-emerald-50 text-emerald-800'
-                      : 'bg-indigo-50 text-indigo-700'
-                    : isAgentLead
-                    ? 'text-emerald-800 bg-emerald-50/40 hover:bg-emerald-50 hover:text-emerald-900'
+                    ? 'bg-indigo-50 text-indigo-700'
                     : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                 }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <Icon
                     className={`h-4 w-4 shrink-0 ${
-                      isActive
-                        ? isAgentLead
-                          ? 'text-emerald-600'
-                          : 'text-indigo-600'
-                        : isAgentLead
-                        ? 'text-emerald-600'
-                        : 'text-slate-400 group-hover:text-slate-600'
+                      isActive ? 'text-indigo-600' : 'text-slate-400 group-hover:text-slate-600'
                     }`}
                   />
                   {!isCollapsed && <span className="truncate">{item.label}</span>}
                 </div>
-                {!isCollapsed && item.badge && (
-                  <span className="rounded bg-emerald-100 text-emerald-800 px-1.5 py-0.2 text-[10px] font-bold uppercase tracking-tight">
-                    {item.badge}
-                  </span>
-                )}
               </button>
             );
           })}
@@ -122,17 +101,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Footer: Client Intake Form & Collapsible Sidebar Toggle */}
       <div className="space-y-2 pt-3 border-t border-slate-100">
-        <button
-          onClick={() => onNavigate('public-form')}
-          id="sidebar-client-form-btn"
-          title={isCollapsed ? 'Client Intake Form' : undefined}
-          className={`group flex w-full items-center rounded-lg px-2.5 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50/70 hover:bg-indigo-100/80 transition-all ${
-            isCollapsed ? 'justify-center' : 'gap-3'
-          }`}
-        >
-          <FileText className="h-4 w-4 shrink-0 text-indigo-600" />
-          {!isCollapsed && <span className="truncate">Client Intake Form</span>}
-        </button>
+        {!isAdmin && (
+          <button
+            onClick={() => onNavigate('public-form')}
+            id="sidebar-client-form-btn"
+            title={isCollapsed ? 'Client Intake Form' : undefined}
+            className={`group flex w-full items-center rounded-lg px-2.5 py-2 text-xs font-semibold text-indigo-700 bg-indigo-50/70 hover:bg-indigo-100/80 transition-all ${
+              isCollapsed ? 'justify-center' : 'gap-3'
+            }`}
+          >
+            <FileText className="h-4 w-4 shrink-0 text-indigo-600" />
+            {!isCollapsed && <span className="truncate">Client Intake Form</span>}
+          </button>
+        )}
 
         <button
           onClick={() => setIsCollapsed(!isCollapsed)}

@@ -20,28 +20,40 @@ import { HandoffsPage } from './pages/HandoffsPage';
 import { ClientDatabasePage } from './pages/ClientDatabasePage';
 import { CompanyStandupPage } from './pages/CompanyStandupPage';
 import { ProposalsPage } from './pages/ProposalsPage';
-import { DashboardPage } from './pages/DashboardPage';
 import { DealsPage } from './pages/DealsPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { ClientFormSettingsPage } from './pages/ClientFormSettingsPage';
 import { AgentLeadsPage } from './pages/AgentLeadsPage';
 import DeletedLeadsPage from './pages/DeletedLeadsPage';
-import { AIQueryBar } from './components/AIQueryBar';
+import { SchedulePage } from './pages/SchedulePage';
+import { ScheduleAssistantWidget } from './components/ScheduleAssistantWidget';
 import { ArrowLeft, Sparkles, Building2 } from 'lucide-react';
+import { ComplaintSystemPage } from './pages/ComplaintSystemPage';
+import { ClientComplaintPage } from './pages/ClientComplaintPage';
 
 function MainApp() {
-  const { user, isAuthenticated, loading, logout } = useAuth();
+  const { user, token, isAuthenticated, loading, logout } = useAuth();
   const [currentView, setCurrentView] = useState<string>('client-form');
   const [selectedLeadId, setSelectedLeadId] = useState<number | undefined>(undefined);
   const [leadEmployeeFilter, setLeadEmployeeFilter] = useState<string>('all');
   const [showAgentLeadsMenu, setShowAgentLeadsMenu] = useState<boolean>(() => {
     return localStorage.getItem('leadtrack_show_agent_leads_menu') === 'true';
   });
+  // Bumped whenever the scheduling chatbot changes data, so the calendar
+  // (and anything else bound to it) knows to refresh.
+  const [scheduleRefreshKey, setScheduleRefreshKey] = useState<number>(0);
+
+  useEffect(() => {
+    const handleMeetingsChanged = () => setScheduleRefreshKey((n) => n + 1);
+    window.addEventListener('crm:meetings-changed', handleMeetingsChanged);
+    return () => window.removeEventListener('crm:meetings-changed', handleMeetingsChanged);
+  }, []);
 
   // Keep showAgentLeadsMenu in sync with server sheets config for admin
   useEffect(() => {
     if (isAuthenticated && user?.role === 'admin') {
-      const token = localStorage.getItem('token');
+      const token = localStorage.getItem('crm_token') || localStorage.getItem('token');
       if (token) {
         fetch('/api/integrations/google-sheets', {
           headers: { Authorization: `Bearer ${token}` },
@@ -62,7 +74,7 @@ function MainApp() {
   const toggleAgentLeadsMenu = async (show: boolean) => {
     setShowAgentLeadsMenu(show);
     localStorage.setItem('leadtrack_show_agent_leads_menu', String(show));
-    const token = localStorage.getItem('token');
+    const token = localStorage.getItem('crm_token') || localStorage.getItem('token');
     if (token) {
       try {
         await fetch('/api/integrations/google-sheets/toggle-menu', {
@@ -103,6 +115,13 @@ function MainApp() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const clientComplaintToken =
+    window.location.pathname.match(/^\/client-complaint\/([A-Za-z0-9_-]{30,})\/?$/)?.[1] || null;
+
+  if (clientComplaintToken) {
+    return <ClientComplaintPage token={clientComplaintToken} />;
+  }
+
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50">
@@ -120,7 +139,7 @@ function MainApp() {
   if (currentView === 'public-form' || currentView === 'client-form') {
     return (
       <div className="min-h-screen bg-slate-50">
-        {/* Top bar with CRM button - always visible */}
+        {/* Top bar - always visible */}
         <div className="bg-gradient-to-r from-indigo-700 via-indigo-600 to-purple-600 text-white shadow-lg">
           <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
             {/* Left: User info when logged in */}
@@ -147,14 +166,6 @@ function MainApp() {
                 <span className="text-sm font-semibold">LeadTrack CRM</span>
               </div>
             )}
-
-            {/* Right: CRM button */}
-            <button
-              onClick={() => setCurrentView('login')}
-              className="px-4 py-2 text-xs font-bold rounded-lg bg-white text-indigo-700 hover:bg-indigo-50 transition-colors shadow-sm"
-            >
-              {isAuthenticated ? 'CRM' : 'Login to CRM'}
-            </button>
           </div>
         </div>
         <PublicIntakeForm
@@ -170,13 +181,18 @@ function MainApp() {
   if (!isAuthenticated) {
     return (
       <LoginPage
-          onSuccess={(role) => setCurrentView('client-form')}
+          onSuccess={() => setCurrentView('dashboard')}
           onGoToIntake={() => setCurrentView('public-form')}
         />
     );
   }
 
-  const activeView = (currentView === 'login' || !currentView) ? 'dashboard' : currentView;
+  const activeView =
+    isAdmin && (currentView === 'dashboard' || currentView === 'login' || !currentView)
+      ? 'employees'
+      : (currentView === 'login' || !currentView)
+        ? 'dashboard'
+        : currentView;
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
@@ -193,19 +209,25 @@ function MainApp() {
         />
 
         {/* Dynamic Page Content */}
-        <main className="flex-1 p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
+        <main
+          key={`${user?.id ?? 'anonymous'}:${token ?? 'no-token'}`}
+          className="flex-1 p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6"
+        >
           {activeView === 'dashboard' && (
-            <DashboardPage onNavigate={navigateTo} />
+            user?.role === 'admin'
+              ? <AdminDashboard onNavigate={navigateTo} />
+              : <EmployeeDashboard onNavigate={navigateTo} />
           )}
 
           {activeView === 'leads' && (
             <LeadsPage
               onNavigate={navigateTo}
               initialEmployeeFilter={leadEmployeeFilter}
-              showAgentLeadsMenu={showAgentLeadsMenu}
               onToggleAgentLeadsMenu={toggleAgentLeadsMenu}
             />
           )}
+
+          {activeView === 'complaints' && <ComplaintSystemPage />}
 
           {activeView === 'agent-leads' && isAdmin && (
             <AgentLeadsPage
@@ -222,14 +244,6 @@ function MainApp() {
             <DealsPage onNavigate={navigateTo} />
           )}
 
-          {activeView === 'contacts' && (
-            <ContactsPage onNavigate={navigateTo} />
-          )}
-
-          {activeView === 'companies' && (
-            <CompaniesPage onNavigate={navigateTo} />
-          )}
-
           {activeView === 'tasks' && (
             <TasksPage onNavigate={navigateTo} />
           )}
@@ -238,6 +252,22 @@ function MainApp() {
             <ReportsPage />
           )}
 
+          {/* Schedule / Calendar — available to admins AND employees. */}
+          {activeView === 'schedule' && (
+            <SchedulePage onNavigate={navigateTo} />
+          )}
+
+          {activeView === 'employees' && (
+            <EmployeesPage onNavigate={navigateTo} />
+          )}
+
+          {activeView === 'rules' && isAdmin && (
+            <RulesPage />
+          )}
+
+          {/* Settings hosts Client Form Settings, Employees & Rules, General,
+              and Google Sheets Sync. The admin sidebar also links directly to
+              Employees & Rules for easier access. */}
           {activeView === 'settings' && (
             <SettingsPage />
           )}
@@ -264,6 +294,10 @@ function MainApp() {
           {activeView === 'profile' && <ProfilePage />}
         </main>
       </div>
+
+      {/* Scheduling Assistant: a floating bottom-right widget available on
+          every screen, so it never needs its own menu entry. */}
+      <ScheduleAssistantWidget onOpenMeeting={() => navigateTo('schedule')} />
     </div>
   );
 }

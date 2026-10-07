@@ -3,9 +3,10 @@ import path from 'path';
 import bcrypt from 'bcryptjs';
 import dotenv from 'dotenv';
 import { getDb, queryAll, queryOne, runQuery, saveDb, clearAllBusinessData } from './server/db.js';
-import { evaluateLeadAssignment } from './server/ruleEngine.js';
-import { triggerEmailWorkflows, formatTemplate } from './server/emailEngine.js';
+import { evaluateLeadAssignment, pickNextAssigneeEmployee } from './server/ruleEngine.js';
+import { triggerEmailWorkflows, formatTemplate, sendAdminSubmissionNotification } from './server/emailEngine.js';
 import { authenticateToken, requireAdmin, generateToken } from './server/auth.js';
+import type { UserPayload } from './server/auth.js';
 import {
   generateAIDraftEmail,
   summarizeMeetingAndExtractTasks,
@@ -16,11 +17,89 @@ import {
   generateAIProposalContent,
 } from './server/aiEngine.js';
 import { runAutomationsForEvent } from './server/automationEngine.js';
-import { syncGoogleSheetsToCRM, addNewSheetRow, deleteSheetRow, fetchFromGoogleSheet } from './server/sheetsSyncEngine.js';
+import {
+  syncGoogleSheetsToCRM, addNewSheetRow, deleteSheetRow, fetchFromGoogleSheet,
+  suppressLead, unsuppressLead, deleteRowFromGoogleSheet
+} from './server/sheetsSyncEngine.js';
+import {
+  get_client_profile,
+  get_crm_overview,
+  get_employee_performance,
+  get_region_breakdown,
+  get_status_breakdown,
+  list_clients,
+} from './server/crmInsights.js';
+import {
+  SchedulingError,
+  assign_employee,
+  cancel_meeting,
+  create_meeting,
+  get_client_meetings,
+  get_employee_schedule,
+  get_my_meetings,
+  list_assignable_users,
+  list_reminders,
+  list_schedulable_clients,
+  processDueReminders,
+  send_meeting_reminder,
+  shiftIsoDate,
+  todayLocalIso,
+  update_meeting,
+} from './server/scheduling/index.js';
+import { handleSchedulingMessage, polishReply, suggestedQuestions } from './server/scheduling/chatbot.js';
+import {
+  createSupabaseClientFormField,
+  createSupabaseStaff,
+  createSupabaseWebsiteChecklist,
+  deleteSupabaseClientFormField,
+  deleteSupabaseWebsiteChecklist,
+  deleteSupabaseStaff,
+  ensureSupabaseAdminWebsiteTypeAssignments,
+  getPool,
+  listSupabaseClientFormFields,
+  listSupabaseWebsiteChecklist,
+  listSupabaseStaff,
+  listSupabaseWebsiteTypeAssignments,
+  mirrorLeadAssignmentToSupabase,
+  reorderSupabaseClientFormFields,
+  reorderSupabaseAssignmentRules,
+  reorderSupabaseWebsiteChecklist,
+  resetSupabaseStaffPassword,
+  saveSupabaseAssignmentRule,
+  setSupabaseLeadDeleted,
+  supabasePersistenceEnabled,
+  supabaseUserUuid,
+  syncAssignmentRulesToSupabase,
+  syncSupabaseClientFormFieldsToSqlite,
+  supabaseClientFormFieldLocalId,
+  syncSupabaseLeadAssignmentsToSqlite,
+  syncSupabaseStaffToSqlite,
+  syncSupabaseWebsiteChecklistToSqlite,
+  syncWebsiteTypeAssignmentsToSupabase,
+  updateSupabaseClientFormField,
+  updateSupabaseWebsiteChecklist,
+  updateSupabaseStaff,
+  deleteSupabaseAssignmentRule,
+  insertSupabaseLead,
+} from './server/supabaseStaffSync.js';
+import {
+  getComplaintHistory,
+  getComplaintMessages,
+  getComplaintTotals,
+  getEmployeeComplaintBook,
+  getPublicComplaint,
+  listComplaintClients,
+  listComplaints,
+  openComplaint,
+  resolveComplaint,
+  rotateComplaintLink,
+  sendPublicComplaintMessage,
+  sendStaffMessage,
+} from './server/complaints.js';
 
 dotenv.config();
 
-const PORT = 3000;
+const PORT = process.env.PORT ? Number(process.env.PORT) : 3000;
 
 export async function createApp() {
   // Initialize Database
@@ -43,9 +122,67 @@ export async function createApp() {
   });
 
   // ==========================================
+  // LEAD ACCESS CONTROL (single source of truth)
+  // ==========================================
+  // A lead can have one primary owner (`leads.assigned_to`) plus any number of
+  // co-owners that website-type routing added (`lead_co_assignments`) when a
+  // client selected several website types. So "my lead" is NOT the same as
+  // "lead.assigned_to = me", and every check has to go through this helper —
+  // otherwise a co-owner routed to a lead is locked out of it.
+  function userCanAccessLead(
+    user: { id: number; role: string },
+    leadId: number,
+    assignedTo: number | null | undefined
+  ): boolean {
+    if (user.role === 'admin') return true;
+    if (assignedTo === user.id) return true;
+    return !!queryOne('SELECT id FROM lead_co_assignments WHERE lead_id = ? AND user_id = ?', [
+      leadId,
+      user.id,
+    ]);
+  }
+
+  /**
+   * SQL counterpart of `userCanAccessLead`, for list/search queries that return
+   * many leads at once. Returns a no-op clause for admins.
+   *
+   * @param alias table alias of the leads table inside the caller's query.
+   */
+  function leadAccessFilter(user: { id: number; role: string }, alias = 'l') {
+    if (user.role !== 'employee') return { clause: '', params: [] as any[] };
+    return {
+      clause: ` AND (${alias}.assigned_to = ? OR EXISTS (SELECT 1 FROM lead_co_assignments c WHERE c.lead_id = ${alias}.id AND c.user_id = ?))`,
+      params: [user.id, user.id] as any[],
+    };
+  }
+
+  /**
+   * Every employee-selection dropdown in the app (lead owner, routing rules,
+   * website-type routing, meetings, admin navbar switcher) must read from the
+   * same live staff directory: admins + employees straight from `users`, never
+   * a cached/hardcoded copy. New hires appear immediately, deleted staff drop
+   * out everywhere, because each dropdown refetches this after `staff` sync.
+   */
+  function listStaffDirectory() {
+    return queryAll(
+      `SELECT id, name, email, role, created_at FROM users
+       WHERE role IN ('admin','employee') ORDER BY role ASC, name ASC`
+    );
+  }
+
+  /** Null when the id is not a live staff member (deleted / client). */
+  function getStaffMember(id: number) {
+    if (!Number.isInteger(id) || id <= 0) return null;
+    return queryOne<{ id: number; name: string; email: string; role: string }>(
+      `SELECT id, name, email, role FROM users WHERE id = ? AND role IN ('admin','employee')`,
+      [id]
+    );
+  }
+
+  // ==========================================
   // AUTHENTICATION API
   // ==========================================
-  app.post('/api/auth/login', (req: Request, res: Response) => {
+  app.post('/api/auth/login', async (req: Request, res: Response) => {
     const { email, password } = req.body;
     if (!email || !password) {
       res.status(400).json({ error: 'Please provide both email and password' });
@@ -70,12 +207,22 @@ export async function createApp() {
       altEmail = 'employee3@company.com';
     }
 
+    if (supabasePersistenceEnabled()) {
+      try {
+        syncSupabaseStaffToSqlite(await listSupabaseStaff());
+      } catch (error) {
+        console.error('Failed to refresh staff credentials from Supabase:', error);
+        res.status(503).json({ error: 'Unable to verify the current employee account.' });
+        return;
+      }
+    }
+
     const user = queryOne<{
       id: number;
       name: string;
       email: string;
       password_hash: string;
-      role: 'admin' | 'employee';
+      role: 'admin' | 'employee' | 'client';
     }>('SELECT * FROM users WHERE LOWER(email) = ? OR LOWER(email) = ?', [cleanInput, altEmail]);
 
     if (!user) {
@@ -83,18 +230,11 @@ export async function createApp() {
       return;
     }
 
-    let isMatch = bcrypt.compareSync(password, user.password_hash);
-    if (!isMatch) {
-      // Accommodate demo account password casing variations (e.g. employee@123 vs Employee@123)
-      const pwdLower = (password || '').toString().trim().toLowerCase();
-      if (user.role === 'admin' && pwdLower === 'admin@123') {
-        isMatch = true;
-      } else if (user.role === 'employee' && pwdLower === 'employee@123') {
-        isMatch = true;
-      }
-    }
-
-    if (!isMatch) {
+    // Password is verified strictly against the stored bcrypt hash.
+    // An earlier version fell back to plain string comparison against
+    // hardcoded demo passwords ('admin@123' / 'employee@123'), which bypassed
+    // hashing entirely. That fallback has been removed.
+    if (!bcrypt.compareSync(password, user.password_hash)) {
       res.status(401).json({ error: 'Invalid email or password' });
       return;
     }
@@ -122,7 +262,7 @@ export async function createApp() {
       id: number;
       name: string;
       email: string;
-      role: 'admin' | 'employee';
+      role: 'admin' | 'employee' | 'client';
       created_at: string;
     }>('SELECT id, name, email, role, created_at FROM users WHERE id = ?', [req.user!.id]);
 
@@ -172,6 +312,12 @@ export async function createApp() {
   // ==========================================
   app.post('/api/leads', async (req: Request, res: Response) => {
     try {
+      if (supabasePersistenceEnabled()) {
+        syncSupabaseStaffToSqlite(await listSupabaseStaff());
+        await syncAssignmentRulesToSupabase();
+        await refreshWebsiteTypeAssignmentsFromSupabase();
+        syncSupabaseClientFormFieldsToSqlite(await listSupabaseClientFormFields());
+      }
       const { name, email, phone, company, message, region, priority, estimated_value } = req.body;
 
       if (!name || !name.trim()) {
@@ -189,6 +335,48 @@ export async function createApp() {
       if (!region || !region.trim()) {
         res.status(400).json({ error: 'Region is required' });
         return;
+      }
+
+      // Server-side enforcement of mandatory admin-configured custom fields.
+      // Every enabled required field must be present even if a caller omits
+      // custom_values entirely.
+      const customValues = req.body.custom_values;
+      const requiredFields = queryAll<{ id: number; label: string; type: string }>(
+        'SELECT id, label, type FROM client_form_fields WHERE enabled = 1 AND required = 1'
+      );
+      for (const field of requiredFields) {
+        const value =
+          customValues && typeof customValues === 'object'
+            ? customValues[String(field.id)]
+            : undefined;
+        if (typeof value !== 'string' || !value.trim()) {
+          res.status(400).json({ error: `"${field.label}" is required` });
+          return;
+        }
+        if (field.type === 'number' && !/^\d+$/.test(value.trim())) {
+          res.status(400).json({ error: `"${field.label}" must contain digits only` });
+          return;
+        }
+      }
+      const digitsOnlyFields = queryAll<{ id: number; label: string; type: string }>(
+        "SELECT id, label, type FROM client_form_fields WHERE enabled = 1 AND type IN ('number', 'tel')"
+      );
+      for (const field of digitsOnlyFields) {
+        const value = customValues && typeof customValues === 'object'
+          ? customValues[String(field.id)]
+          : undefined;
+        if (typeof value !== 'string' || !value.trim()) continue;
+        const valid = field.type === 'number'
+          ? /^\d+$/.test(value.trim())
+          : /^\+?[0-9() .-]*$/.test(value.trim()) && /\d/.test(value);
+        if (!valid) {
+          res.status(400).json({
+            error: field.type === 'number'
+              ? `"${field.label}" must contain digits only`
+              : `"${field.label}" must contain a valid phone number using only digits and phone formatting characters`,
+          });
+          return;
+        }
       }
 
       const validRegions = ['West', 'East', 'North', 'South', 'Other'];
@@ -218,7 +406,81 @@ export async function createApp() {
         estimated_value: parsedValue,
       };
 
-      const assignedUserId = evaluateLeadAssignment(leadPayload, rules);
+      // 2b. WEBSITE-TYPE ROUTING.
+      //     The admin maps every website type on the client form to the
+      //     employee(s) who build that kind of site (Employees page). The
+      //     client's own selections are the most specific instruction we have,
+      //     so they take precedence over the region rule engine below.
+      const rawTypeIds = Array.isArray(req.body.website_type_ids) ? req.body.website_type_ids : [];
+      const typeIds = [
+        ...new Set(
+          rawTypeIds
+            .map((v: unknown) => Number(v))
+            .filter((n: number) => Number.isInteger(n) && n > 0)
+        ),
+      ];
+
+      const requirements: { id: number; label: string }[] = typeIds.length
+        ? queryAll<{ id: number; label: string }>(
+            `SELECT id, label FROM website_checklist
+             WHERE enabled = 1 AND id IN (${typeIds.map(() => '?').join(', ')})
+             ORDER BY sort_order ASC, id ASC`,
+            typeIds
+          )
+        : [];
+
+      // Every employee the admin mapped to any selected website type, ordered by
+      // the website-type list itself (first selected type's employees first).
+      // Lookup resolves each requirement in order and appends newly-seen
+      // employee ids, so a type may route to a team and the primary owner is
+      // still deterministic and matches admin expectations
+      // (e.g. Restaurant -> Sara makes Sara primary when Restaurant is first).
+      const responsibleUserIds: number[] = [];
+      if (requirements.length) {
+        const rows = queryAll<{ checklist_id: number; user_id: number }>(
+          `SELECT wa.checklist_id, wa.user_id
+            FROM website_type_assignments wa
+            JOIN users u ON u.id = wa.user_id
+            WHERE u.role = 'employee'
+              AND wa.checklist_id IN (${requirements.map(() => '?').join(', ')})`,
+          requirements.map((r) => r.id)
+        );
+        const idsByType = new Map<number, number[]>();
+        for (const row of rows) {
+          const list = idsByType.get(row.checklist_id) || [];
+          list.push(row.user_id);
+          idsByType.set(row.checklist_id, list);
+        }
+        const seen = new Set<number>();
+        for (const req of requirements) {
+          const ids = (idsByType.get(req.id) || []).sort((a, b) => a - b);
+          for (const id of ids) {
+            if (!seen.has(id)) {
+              seen.add(id);
+              responsibleUserIds.push(id);
+            }
+          }
+        }
+      }
+
+      // Primary owner = first mapped employee (website-type routing); otherwise
+      // leads are spread one per employee in turn. Region routing is gone.
+      const assignedUserId: number | null =
+        responsibleUserIds.length > 0 ? responsibleUserIds[0] : pickNextAssigneeEmployee();
+
+      // The relevant employee owns the client; the admin is added as a co-owner
+      // so every new client is also visible in the admin workspace. An admin who
+      // is already the owner is not added twice.
+      const adminUserIds = queryAll<{ id: number }>("SELECT id FROM users WHERE role = 'admin'")
+        .map((r) => r.id);
+      const ownerAndCo = new Set<number>(
+        [assignedUserId, ...responsibleUserIds].filter(
+          (id): id is number => typeof id === 'number'
+        )
+      );
+      const coAssigneeIds = [...ownerAndCo, ...adminUserIds].filter(
+        (id): id is number => typeof id === 'number' && id !== assignedUserId
+      );
 
       // 3. Insert lead
       const insertRes = runQuery(
@@ -238,27 +500,135 @@ export async function createApp() {
       );
 
       const leadId = insertRes.lastInsertRowid;
+      if (supabasePersistenceEnabled()) {
+        try {
+          const assignedEmail = assignedUserId === null
+            ? null
+            : queryOne<{ email: string }>('SELECT email FROM users WHERE id = ?', [assignedUserId])?.email || null;
+          const employeeCoAssigneeEmails = coAssigneeIds.length
+            ? queryAll<{ email: string }>(
+                `SELECT email FROM users
+                 WHERE role = 'employee' AND id IN (${coAssigneeIds.map(() => '?').join(', ')})`,
+                coAssigneeIds
+              ).map((row) => row.email)
+            : [];
+          await insertSupabaseLead({
+            id: leadId,
+            ...leadPayload,
+            status: 'New',
+            priority: leadPayload.priority,
+            estimated_value: leadPayload.estimated_value,
+            probability: Number(req.body.probability) || 50,
+            expected_close_date: req.body.expected_close_date || null,
+            assignedEmail,
+            coAssigneeEmails: employeeCoAssigneeEmails,
+            requirements: requirements.map((requirement) => ({
+              checklist_id: requirement.id,
+              label: requirement.label,
+            })),
+          });
+        } catch (error) {
+          console.error('Failed to insert lead into Supabase:', error);
+          runQuery('DELETE FROM leads WHERE id = ?', [leadId]);
+          res.status(503).json({ error: 'Unable to save the new lead to the database.' });
+          return;
+        }
+      }
 
-      // 4. Side effects
-      if (assignedUserId) {
-        // Create notification for assigned employee
-        const notifMsg = `New lead assigned: ${leadPayload.name} from ${leadPayload.company || 'N/A'}`;
+      // 4. Side effects: requirement snapshot, co-ownership, notifications.
+      //    Delivery scope is deliberately narrow: ONLY the employees mapped to
+      //    the client's requirements and the admin(s) ever hear about this
+      //    lead. No other employee is notified or can see it.
+      const requirementLabels = requirements.map((r) => r.label);
+      const reqSuffix = requirementLabels.length > 0 ? ` — ${requirementLabels.join(', ')}` : '';
+
+      for (const req of requirements) {
+        runQuery(
+          `INSERT OR IGNORE INTO lead_requirements (lead_id, checklist_id, label) VALUES (?, ?, ?)`,
+          [leadId, req.id, req.label]
+        );
+      }
+
+      for (const coId of coAssigneeIds) {
+        runQuery(
+          `INSERT OR IGNORE INTO lead_co_assignments (lead_id, user_id) VALUES (?, ?)`,
+          [leadId, coId]
+        );
+      }
+
+      // One notification per user, even if that user is both admin and a
+      // responsible employee.
+      const notifiedUserIds = new Set<number>();
+      const notify = (userId: number, message: string) => {
+        if (!userId || notifiedUserIds.has(userId)) return;
+        notifiedUserIds.add(userId);
         runQuery(
           `INSERT INTO notifications (user_id, lead_id, message, is_read, created_at)
            VALUES (?, ?, ?, 0, datetime('now'))`,
-          [assignedUserId, leadId, notifMsg]
+          [userId, leadId, message]
         );
+      };
 
-        // Add initial activity note
-        const rep = queryOne<{ name: string }>('SELECT name FROM users WHERE id = ?', [assignedUserId]);
+      if (assignedUserId) {
+        notify(
+          assignedUserId,
+          requirementLabels.length > 0
+            ? `New lead assigned: ${leadPayload.name} from ${leadPayload.company || 'N/A'}${reqSuffix}`
+            : `New lead assigned: ${leadPayload.name} from ${leadPayload.company || 'N/A'}`
+        );
+      }
+      for (const coId of coAssigneeIds) {
+        notify(
+          coId,
+          requirementLabels.length > 0
+            ? `Shared lead assigned: ${leadPayload.name} from ${leadPayload.company || 'N/A'}${reqSuffix}`
+            : `New lead assigned: ${leadPayload.name} from ${leadPayload.company || 'N/A'}`
+        );
+      }
+
+      // Admin notification. When the client picked several different website
+      // types, the count is called out explicitly — e.g. "2 different
+      // requirements: Restaurant & Food Ordering Website, Corporate /
+      // Company Website".
+      const adminMessage =
+        requirementLabels.length >= 2
+          ? `New lead: ${leadPayload.name} — ${requirementLabels.length} different requirements: ${requirementLabels.join(', ')}`
+          : requirementLabels.length === 1
+            ? `New lead: ${leadPayload.name} — Requirement: ${requirementLabels[0]}`
+            : `New lead: ${leadPayload.name} from ${leadPayload.company || 'N/A'}`;
+
+      const adminIds = queryAll<{ id: number }>(
+        `SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC`
+      );
+      for (const admin of adminIds) notify(admin.id, adminMessage);
+
+      // One batched name lookup shared by the initial activity note (below)
+      // and the admin submission notification: one query per submission
+      // instead of one query per employee (N+1).
+      const namesById = new Map<number, string>();
+      const nameLookupIds = [assignedUserId, ...coAssigneeIds].filter(
+        (id): id is number => typeof id === 'number' && id > 0
+      );
+      if (nameLookupIds.length > 0) {
+        for (const row of queryAll<{ id: number; name: string }>(
+          `SELECT id, name FROM users WHERE id IN (${nameLookupIds.map(() => '?').join(', ')})`,
+          nameLookupIds
+        )) {
+          namesById.set(row.id, row.name);
+        }
+      }
+
+      if (assignedUserId) {
+        const rep = namesById.get(assignedUserId);
+        const routingNote =
+          responsibleUserIds.length > 0
+            ? `Lead created via Website Form and routed to ${rep || 'Representative'} by website-type requirement${requirementLabels.length > 1 ? 's' : ''} (${requirementLabels.join(', ')}).` +
+              (coAssigneeIds.length > 0 ? ` Co-assigned to ${coAssigneeIds.length} additional employee${coAssigneeIds.length > 1 ? 's' : ''}.` : '')
+            : `Lead created via Website Form and automatically assigned to ${rep || 'Representative'} via Region rule (${matchedRegion}).`;
         runQuery(
           `INSERT INTO activity_log (lead_id, author_id, note, created_at)
            VALUES (?, ?, ?, datetime('now'))`,
-          [
-            leadId,
-            assignedUserId,
-            `Lead created via Website Form and automatically assigned to ${rep ? rep.name : 'Representative'} via Region rule (${matchedRegion}).`,
-          ]
+          [leadId, assignedUserId, routingNote]
         );
       } else {
         // Unassigned log
@@ -282,6 +652,38 @@ export async function createApp() {
         assigned_to: assignedUserId,
       });
 
+      // 5b. Notify the CEO / admin Outbox about this client form submission.
+      //     Non-blocking by design — never affects the client's response.
+      const repIds = [assignedUserId, ...coAssigneeIds].filter(
+        (id): id is number => typeof id === 'number' && id > 0
+      );
+      const assignedRepName = repIds.length
+        ? repIds
+            .map((id) => namesById.get(id))
+            .filter((n): n is string => Boolean(n))
+            .join(', ') || null
+        : null;
+      sendAdminSubmissionNotification(
+        {
+          id: leadId,
+          name: leadPayload.name,
+          email: leadPayload.email,
+          phone: leadPayload.phone,
+          company: leadPayload.company,
+          message: leadPayload.message,
+          region: leadPayload.region,
+          priority: leadPayload.priority,
+          estimated_value: leadPayload.estimated_value,
+          status: 'New',
+          source: 'Website Form',
+        },
+        customValues && typeof customValues === 'object'
+          ? (customValues as Record<string, string>)
+          : undefined,
+        assignedRepName,
+        requirementLabels
+      );
+
       // 6. Trigger CRM task & activity automation engine
       await runAutomationsForEvent('lead_created', {
         leadId,
@@ -302,6 +704,8 @@ export async function createApp() {
           ...leadPayload,
           status: 'New',
           assigned_to: assignedUserId,
+          website_requirements: requirementLabels,
+          co_assigned_to: coAssigneeIds,
         },
       });
     } catch (err: any) {
@@ -310,10 +714,327 @@ export async function createApp() {
     }
   });
 
+  // PUBLIC: duplicate-email check for the intake form.
+  // Returns a non-blocking hint so the UI can warn "Email already registered"
+  // while still letting the client submit. Soft-deleted leads are ignored.
+  app.get('/api/leads/check-email', (req: Request, res: Response) => {
+    const email = String(req.query.email || '').trim().toLowerCase();
+    if (!email || !email.includes('@')) {
+      res.json({ exists: false, count: 0 });
+      return;
+    }
+    try {
+      const row = queryOne<{ count: number }>(
+        'SELECT COUNT(*) as count FROM leads WHERE LOWER(TRIM(email)) = ? AND deleted_at IS NULL',
+        [email]
+      );
+      const count = Number(row?.count || 0);
+      res.json({ exists: count > 0, count });
+    } catch (err) {
+      console.error('Error checking duplicate email:', err);
+      // Never block the form because the lookup failed.
+      res.json({ exists: false, count: 0 });
+    }
+  });
+
+  // ==========================================
+  // COMPLAINTS (CRM staff + secure client links)
+  // ==========================================
+  app.get('/api/complaints', authenticateToken, async (req: Request, res: Response) => {
+    const status = req.query.status;
+    if (status !== 'Active' && status !== 'Resolved') {
+      res.status(400).json({ error: 'status must be Active or Resolved' });
+      return;
+    }
+    try {
+      res.set('Cache-Control', 'no-store');
+      res.json({ complaints: await listComplaints(req.user!, status) });
+    } catch (error) {
+      console.error('Failed to load complaints:', error);
+      res.status(503).json({ error: 'Unable to load complaints.' });
+    }
+  });
+
+  app.get('/api/complaints/clients', authenticateToken, async (req: Request, res: Response) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      res.json({ clients: await listComplaintClients(req.user!) });
+    } catch (error) {
+      console.error('Failed to load complaint clients:', error);
+      res.status(503).json({ error: 'Unable to load assigned clients.' });
+    }
+  });
+
+  app.post('/api/complaints/clients/:leadId/open', authenticateToken, async (req: Request, res: Response) => {
+    const leadId = Number(req.params.leadId);
+    if (!Number.isSafeInteger(leadId) || leadId <= 0) {
+      res.status(400).json({ error: 'Invalid client id' });
+      return;
+    }
+    try {
+      const complaint = await openComplaint(req.user!, leadId);
+      if (!complaint) {
+        res.status(404).json({ error: 'Client not found or you do not have access' });
+        return;
+      }
+      res.status(complaint.created ? 201 : 200).json({ complaint });
+    } catch (error) {
+      console.error('Failed to open complaint:', error);
+      res.status(503).json({ error: 'Unable to open this complaint.' });
+    }
+  });
+
+  app.post('/api/complaints/:id/client-link', authenticateToken, async (req: Request, res: Response) => {
+    try {
+      const token = await rotateComplaintLink(req.user!, req.params.id);
+      if (!token) {
+        res.status(404).json({ error: 'Complaint not found or you do not have access' });
+        return;
+      }
+      res.json({ link: `/client-complaint/${token}` });
+    } catch (error) {
+      console.error('Failed to generate client complaint link:', error);
+      res.status(503).json({ error: 'Unable to generate a secure client link.' });
+    }
+  });
+
+  app.get('/api/complaints/:id/messages', authenticateToken, async (req: Request, res: Response) => {
+    try {
+      const messages = await getComplaintMessages(req.user!, req.params.id);
+      if (!messages) {
+        res.status(404).json({ error: 'Complaint not found or you do not have access' });
+        return;
+      }
+      res.set('Cache-Control', 'no-store');
+      res.json({ messages });
+    } catch (error) {
+      console.error('Failed to load complaint messages:', error);
+      res.status(503).json({ error: 'Unable to load the conversation.' });
+    }
+  });
+
+  app.post('/api/complaints/:id/messages', authenticateToken, async (req: Request, res: Response) => {
+    const body = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
+    if (!body || body.length > 10000) {
+      res.status(400).json({ error: 'Message must contain 1 to 10,000 characters.' });
+      return;
+    }
+    try {
+      const sent = await sendStaffMessage(req.user!, req.params.id, body);
+      if (!sent) {
+        res.status(404).json({ error: 'Complaint not found or you do not have access' });
+        return;
+      }
+      res.status(201).json({ success: true });
+    } catch (error) {
+      console.error('Failed to send complaint message:', error);
+      res.status(503).json({ error: 'Unable to send the message.' });
+    }
+  });
+
+  app.patch('/api/complaints/:id/resolve', authenticateToken, async (req: Request, res: Response) => {
+    try {
+      const resolved = await resolveComplaint(req.user!, req.params.id);
+      if (!resolved) {
+        res.status(404).json({ error: 'Active complaint not found or you do not have access' });
+        return;
+      }
+      res.json({ success: true, status: 'Resolved' });
+    } catch (error) {
+      console.error('Failed to resolve complaint:', error);
+      res.status(503).json({ error: 'Unable to resolve this complaint.' });
+    }
+  });
+
+  // Complete chronological history for ONE complaint: every conversation turn
+  // merged with every status change (opened / reassigned / closed / reopened),
+  // oldest → newest. This is what powers the admin's complaint & chat history
+  // views — never just the latest state.
+  app.get('/api/complaints/:id/history', authenticateToken, async (req: Request, res: Response) => {
+    try {
+      const history = await getComplaintHistory(req.user!, req.params.id);
+      if (!history) {
+        res.status(404).json({ error: 'Complaint not found or you do not have access' });
+        return;
+      }
+      res.set('Cache-Control', 'no-store');
+      res.json({ history });
+    } catch (error) {
+      console.error('Failed to load complaint history:', error);
+      res.status(503).json({ error: 'Unable to load the complaint history.' });
+    }
+  });
+
+  // Admin: reassign a complaint's handler. The complaint handler mirrors the
+  // client owner, so this reassigns the underlying client (lead) — the same
+  // single source of truth the lead screen uses — and the database trigger
+  // records a 'reassigned' event in complaint_events automatically.
+  app.patch(
+    '/api/complaints/:id/reassign',
+    authenticateToken,
+    requireAdmin,
+    async (req: Request, res: Response) => {
+      try {
+        const target = req.body?.assigned_to;
+        const parsedTarget =
+          target === null || target === undefined || target === '' ? null : Number(target);
+        if (
+          parsedTarget !== null &&
+          (!Number.isSafeInteger(parsedTarget) || !getStaffMember(parsedTarget))
+        ) {
+          res.status(400).json({ error: 'New handler must be an active admin or employee' });
+          return;
+        }
+
+        // Resolve the complaint (and its client) with access checks.
+        let leadId: number | null = null;
+        if (supabasePersistenceEnabled()) {
+          if (typeof req.params.id === 'string' && /^[0-9a-f-]{36}$/i.test(req.params.id)) {
+            const found = await getPool().query<{ lead_hex: string }>(
+              `SELECT right(l.id::text, 12) AS lead_hex
+               FROM public.complaints co JOIN public.clients l ON l.id = co.lead_id
+               WHERE co.id = $1::uuid AND l.deleted_at IS NULL`,
+              [req.params.id]
+            );
+            if (found.rowCount) {
+              const hex = Number.parseInt(found.rows[0].lead_hex, 16);
+              if (Number.isSafeInteger(hex) && hex > 0) leadId = hex;
+            }
+          }
+        } else {
+          const match = String(req.params.id).match(/^complaint-(\d+)$/);
+          if (match) {
+            const found = queryOne<{ lead_id: number }>(
+              `SELECT c.lead_id FROM complaints c
+               JOIN leads l ON l.id = c.lead_id
+               WHERE c.id = ? AND l.deleted_at IS NULL`,
+              [Number(match[1])]
+            );
+            if (found) leadId = found.lead_id;
+          }
+        }
+        if (!leadId) {
+          res.status(404).json({ error: 'Complaint not found or you do not have access' });
+          return;
+        }
+
+        const lead = queryOne<{
+          id: number;
+          assigned_to: number | null;
+          name: string;
+          company: string | null;
+        }>(
+          'SELECT id, assigned_to, name, company FROM leads WHERE id = ? AND deleted_at IS NULL',
+          [leadId]
+        );
+        if (!lead) {
+          res.status(404).json({ error: 'Client not found' });
+          return;
+        }
+        if (parsedTarget === lead.assigned_to) {
+          res.json({ success: true, assigned_to: lead.assigned_to, unchanged: true });
+          return;
+        }
+
+        if (supabasePersistenceEnabled()) {
+          const assignee =
+            parsedTarget === null
+              ? null
+              : queryOne<{ email: string }>('SELECT email FROM users WHERE id = ?', [parsedTarget]);
+          if (parsedTarget !== null && !assignee) {
+            res.status(400).json({ error: 'New handler must be active staff.' });
+            return;
+          }
+          await mirrorLeadAssignmentToSupabase(leadId, assignee?.email || null, {
+            clearCoAssignments: true,
+          });
+        }
+
+        // Manual reassignment replaces website-type co-ownership, exactly like
+        // the lead screen's reassign dropdown does.
+        runQuery('DELETE FROM lead_co_assignments WHERE lead_id = ?', [leadId]);
+        runQuery(`UPDATE leads SET assigned_to = ?, updated_at = datetime('now') WHERE id = ?`, [
+          parsedTarget,
+          leadId,
+        ]);
+
+        const newRep = parsedTarget
+          ? queryOne<{ name: string }>('SELECT name FROM users WHERE id = ?', [parsedTarget])
+          : null;
+        if (parsedTarget) {
+          runQuery(
+            `INSERT INTO notifications (user_id, lead_id, message, is_read, created_at)
+             VALUES (?, ?, ?, 0, datetime('now'))`,
+            [parsedTarget, leadId, `New client assigned: ${lead.name} from ${lead.company || 'N/A'}`]
+          );
+        }
+        runQuery(
+          `INSERT INTO activity_log (lead_id, author_id, note, created_at)
+           VALUES (?, ?, ?, datetime('now'))`,
+          [
+            leadId,
+            req.user!.id,
+            parsedTarget
+              ? `Complaint handler reassigned to ${newRep?.name || 'User #' + parsedTarget} by ${req.user!.name}.`
+              : `Complaint handler cleared by ${req.user!.name}.`,
+          ]
+        );
+
+        res.json({ success: true, assigned_to: parsedTarget });
+      } catch (error) {
+        console.error('Failed to reassign complaint:', error);
+        res.status(503).json({ error: 'Unable to reassign this complaint.' });
+      }
+    }
+  );
+
+  app.get('/api/public/complaints/:token', async (req: Request, res: Response) => {
+    try {
+      const complaint = await getPublicComplaint(req.params.token);
+      if (!complaint) {
+        res.status(404).json({ error: 'This client conversation link is invalid or no longer active.' });
+        return;
+      }
+      res.set('Cache-Control', 'no-store');
+      res.json({ complaint });
+    } catch (error) {
+      console.error('Failed to load public complaint conversation:', error);
+      res.status(503).json({ error: 'Unable to load this conversation.' });
+    }
+  });
+
+  app.post('/api/public/complaints/:token/messages', async (req: Request, res: Response) => {
+    const body = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
+    if (!body || body.length > 10000) {
+      res.status(400).json({ error: 'Message must contain 1 to 10,000 characters.' });
+      return;
+    }
+    try {
+      const sent = await sendPublicComplaintMessage(req.params.token, body);
+      if (!sent) {
+        res.status(404).json({ error: 'This client conversation link is invalid or no longer active.' });
+        return;
+      }
+      res.status(201).json({ success: true });
+    } catch (error) {
+      console.error('Failed to save client complaint message:', error);
+      res.status(503).json({ error: 'Unable to send your message.' });
+    }
+  });
+
   // ==========================================
   // LEADS LIST & DETAIL (Role Enforced)
   // ==========================================
-  app.get('/api/leads', authenticateToken, (req: Request, res: Response) => {
+  app.get('/api/leads', authenticateToken, async (req: Request, res: Response) => {
+    if (supabasePersistenceEnabled()) {
+      try {
+        await syncSupabaseLeadAssignmentsToSqlite();
+      } catch (error) {
+        console.error('Failed to refresh lead assignments from Supabase:', error);
+        res.status(503).json({ error: 'Unable to load current lead assignments.' });
+        return;
+      }
+    }
     const user = req.user!;
     const { status, employeeId, region, search } = req.query;
 
@@ -330,7 +1051,8 @@ export async function createApp() {
              (SELECT COUNT(*) FROM activity_log WHERE lead_id = l.id) as notes_count,
              (SELECT COUNT(*) FROM email_logs WHERE lead_id = l.id) as emails_count,
              (SELECT COUNT(*) FROM tasks WHERE lead_id = l.id) as tasks_count,
-             (SELECT COUNT(*) FROM tasks WHERE lead_id = l.id AND status = 'pending') as pending_tasks_count
+             (SELECT COUNT(*) FROM tasks WHERE lead_id = l.id AND status = 'pending') as pending_tasks_count,
+             (SELECT GROUP_CONCAT(label, ', ') FROM lead_requirements WHERE lead_id = l.id) as website_requirements
       FROM leads l
       LEFT JOIN users u ON l.assigned_to = u.id
       LEFT JOIN companies c ON l.company_id = c.id
@@ -340,18 +1062,22 @@ export async function createApp() {
     const params: any[] = [];
 
     // CRITICAL SECURITY REQUIREMENT:
-    // Employees must only ever be able to fetch leads where assigned_to = their own user id
-    if (user.role === 'employee') {
-      sql += ' AND l.assigned_to = ?';
-      params.push(user.id);
+    // Employees only ever see leads they own OR co-own (co-ownership is
+    // created when a client's requirements span several employees).
+    // Everyone else never sees the lead.
+    const { clause: employeeAccessClause, params: accessParams } = leadAccessFilter(user);
+    if (employeeAccessClause) {
+      sql += employeeAccessClause;
+      params.push(...accessParams);
     } else if (user.role === 'admin') {
-      // Admin filter by employee
+      // Admin filter by employee (includes co-owned leads)
       if (employeeId) {
         if (employeeId === 'unassigned') {
           sql += ' AND l.assigned_to IS NULL';
         } else {
-          sql += ' AND l.assigned_to = ?';
-          params.push(Number(employeeId));
+          sql +=
+            ' AND (l.assigned_to = ? OR EXISTS (SELECT 1 FROM lead_co_assignments c WHERE c.lead_id = l.id AND c.user_id = ?))';
+          params.push(Number(employeeId), Number(employeeId));
         }
       }
     }
@@ -368,8 +1094,8 @@ export async function createApp() {
 
     if (search && typeof search === 'string' && search.trim()) {
       const q = `%${search.trim().toLowerCase()}%`;
-      sql += ' AND (LOWER(l.name) LIKE ? OR LOWER(l.email) LIKE ? OR LOWER(COALESCE(l.company, "")) LIKE ? OR LOWER(COALESCE(l.phone, "")) LIKE ? OR LOWER(COALESCE(l.message, "")) LIKE ?)';
-      params.push(q, q, q, q, q);
+      sql += ' AND LOWER(l.name) LIKE ?';
+      params.push(q);
     }
 
     sql += ' ORDER BY l.created_at DESC';
@@ -378,7 +1104,16 @@ export async function createApp() {
     res.json({ leads });
   });
 
-  app.get('/api/leads/deleted', authenticateToken, requireAdmin, (req: Request, res: Response) => {
+  app.get('/api/leads/deleted', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+    if (supabasePersistenceEnabled()) {
+      try {
+        await syncSupabaseLeadAssignmentsToSqlite();
+      } catch (error) {
+        console.error('Failed to refresh deleted-lead assignments from Supabase:', error);
+        res.status(503).json({ error: 'Unable to load current lead assignments.' });
+        return;
+      }
+    }
     const leads = queryAll(
       `SELECT l.*, u.name as assigned_to_name, u.email as assigned_to_email
        FROM leads l
@@ -389,7 +1124,16 @@ export async function createApp() {
     res.json({ leads });
   });
 
-  app.get('/api/leads/:id', authenticateToken, (req: Request, res: Response) => {
+  app.get('/api/leads/:id', authenticateToken, async (req: Request, res: Response) => {
+    if (supabasePersistenceEnabled()) {
+      try {
+        await syncSupabaseLeadAssignmentsToSqlite();
+      } catch (error) {
+        console.error('Failed to refresh lead details from Supabase:', error);
+        res.status(503).json({ error: 'Unable to load the current lead assignment.' });
+        return;
+      }
+    }
     const leadId = Number(req.params.id);
     const user = req.user!;
 
@@ -401,7 +1145,7 @@ export async function createApp() {
        LEFT JOIN users u ON l.assigned_to = u.id
        LEFT JOIN companies c ON l.company_id = c.id
        LEFT JOIN contacts ct ON l.contact_id = ct.id
-       WHERE l.id = ?`,
+       WHERE l.id = ? AND l.deleted_at IS NULL`,
       [leadId]
     );
 
@@ -410,14 +1154,34 @@ export async function createApp() {
       return;
     }
 
-    // Role check: Employee can only view their own assigned lead
-    if (user.role === 'employee' && lead.assigned_to !== user.id) {
+    // Role check: an employee may only open a lead they own or co-own.
+    if (!userCanAccessLead(user, leadId, lead.assigned_to)) {
       res.status(403).json({ error: 'Forbidden: You do not have access to this lead' });
       return;
     }
 
+    const requirements = queryAll<{ checklist_id: number; label: string }>(
+      `SELECT checklist_id, label FROM lead_requirements WHERE lead_id = ? ORDER BY id ASC`,
+      [leadId]
+    );
+
+    // Everyone responsible for this lead: primary owner first, then co-owners.
+    const team = queryAll<{ id: number; name: string; role: string; is_primary: number }>(
+      `SELECT u.id, u.name, u.role, 1 as is_primary
+       FROM leads l JOIN users u ON u.id = l.assigned_to
+       WHERE l.id = ?
+       UNION
+       SELECT u.id, u.name, u.role, 0 as is_primary
+       FROM lead_co_assignments ca JOIN users u ON u.id = ca.user_id
+       WHERE ca.lead_id = ?
+         AND NOT EXISTS (SELECT 1 FROM leads l2 WHERE l2.id = ? AND l2.assigned_to = ca.user_id)
+       ORDER BY is_primary DESC, u.name ASC`,
+      [leadId, leadId, leadId]
+    );
+
     const notes = queryAll(
-      `SELECT a.*, u.name as author_name, u.role as author_role
+      `SELECT a.*, COALESCE(a.author_name, u.name) as author_name,
+              COALESCE(a.author_role, u.role) as author_role
        FROM activity_log a
        JOIN users u ON a.author_id = u.id
        WHERE a.lead_id = ?
@@ -468,6 +1232,8 @@ export async function createApp() {
       tasks,
       riskAssessment,
       handoffPacket: parsedHandoff,
+      requirements,
+      assignmentTeam: team,
     });
   });
 
@@ -498,9 +1264,10 @@ export async function createApp() {
         return;
       }
 
-      // Security check: Employee can only edit their own lead, and CANNOT reassign
+      // Security check: an employee can only edit a lead they own or co-own
+      // (co-owners come from website-type routing), and cannot reassign it.
       if (user.role === 'employee') {
-        if (lead.assigned_to !== user.id) {
+        if (!userCanAccessLead(user, leadId, lead.assigned_to)) {
           res.status(403).json({ error: 'Forbidden: You can only edit your own leads' });
           return;
         }
@@ -530,6 +1297,13 @@ export async function createApp() {
       let newAssignedTo = lead.assigned_to;
       if (user.role === 'admin' && assigned_to !== undefined) {
         const parsedAssigned = assigned_to === null || assigned_to === '' ? null : Number(assigned_to);
+        // The new handler must be live staff (admin or employee) or the pool.
+        // A deleted account id is rejected so the lead can never point at an
+        // employee who no longer exists in any dropdown.
+        if (parsedAssigned !== null && !getStaffMember(parsedAssigned)) {
+          res.status(400).json({ error: 'New handler must be an active admin or employee' });
+          return;
+        }
         if (parsedAssigned !== lead.assigned_to) {
           newAssignedTo = parsedAssigned;
           reassigned = true;
@@ -564,6 +1338,36 @@ export async function createApp() {
       const newMessage = message !== undefined ? message : lead.message;
       const newRegion = region !== undefined && region.trim() ? region.trim() : lead.region;
 
+      if (supabasePersistenceEnabled()) {
+        try {
+          const assignee = newAssignedTo === null
+            ? null
+            : queryOne<{ email: string }>('SELECT email FROM users WHERE id = ?', [newAssignedTo]);
+          if (newAssignedTo !== null && !assignee) {
+            res.status(400).json({ error: 'New handler must be active staff.' });
+            return;
+          }
+          await mirrorLeadAssignmentToSupabase(leadId, assignee?.email || null, {
+            name: newName,
+            email: newEmail,
+            phone: newPhone,
+            company: newCompany,
+            message: newMessage,
+            region: newRegion,
+            status: newStatus,
+            priority: newPriority,
+            estimated_value: Number(newEstimatedValue),
+            probability: newProbability,
+            expected_close_date: newCloseDate || null,
+            clearCoAssignments: reassigned,
+          });
+        } catch (error) {
+          console.error('Failed to persist lead changes in Supabase:', error);
+          res.status(503).json({ error: 'Unable to save lead changes to the database.' });
+          return;
+        }
+      }
+
       // Perform update
       runQuery(
         `UPDATE leads 
@@ -593,6 +1397,11 @@ export async function createApp() {
 
       // Handle Reassignment
       if (reassigned) {
+        // A manual reassignment is an explicit "this person owns it now"
+        // decision, so it replaces any co-ownership created by website-type
+        // routing instead of silently leaving stale co-owners behind.
+        const clearedCo = runQuery('DELETE FROM lead_co_assignments WHERE lead_id = ?', [leadId]).changes;
+
         if (newAssignedTo) {
           const newRep = queryOne<{ name: string }>('SELECT name FROM users WHERE id = ?', [newAssignedTo]);
           const notifMsg = `New lead assigned: ${lead.name} from ${lead.company || 'N/A'}`;
@@ -608,7 +1417,8 @@ export async function createApp() {
             [
               leadId,
               user.id,
-              `Lead reassigned to ${newRep ? newRep.name : 'User #' + newAssignedTo} by ${user.name}.`,
+              `Lead reassigned to ${newRep ? newRep.name : 'User #' + newAssignedTo} by ${user.name}.` +
+                (clearedCo > 0 ? ` ${clearedCo} co-assignment${clearedCo > 1 ? 's' : ''} cleared.` : ''),
             ]
           );
         } else {
@@ -665,7 +1475,8 @@ export async function createApp() {
         if (newStatus === 'Closed Won') {
           try {
             const existingNotes = queryAll(
-              `SELECT a.*, u.name as author_name FROM activity_log a JOIN users u ON a.author_id = u.id WHERE a.lead_id = ?`,
+              `SELECT a.*, COALESCE(a.author_name, u.name) as author_name
+               FROM activity_log a JOIN users u ON a.author_id = u.id WHERE a.lead_id = ?`,
               [leadId]
             );
             const handoff = await generateWonHandoffDossier(
@@ -717,7 +1528,7 @@ export async function createApp() {
       return;
     }
 
-    if (user.role === 'employee' && lead.assigned_to !== user.id) {
+    if (!userCanAccessLead(user, leadId, lead.assigned_to)) {
       res.status(403).json({ error: 'Forbidden: You cannot comment on this lead' });
       return;
     }
@@ -732,7 +1543,8 @@ export async function createApp() {
     runQuery(`UPDATE leads SET updated_at = datetime('now') WHERE id = ?`, [leadId]);
 
     const createdNote = queryOne<any>(
-      `SELECT a.*, u.name as author_name, u.role as author_role
+      `SELECT a.*, COALESCE(a.author_name, u.name) as author_name,
+              COALESCE(a.author_role, u.role) as author_role
        FROM activity_log a
        JOIN users u ON a.author_id = u.id
        WHERE a.id = ?`,
@@ -745,7 +1557,7 @@ export async function createApp() {
   // ==========================================
   // SOFT DELETE / RESTORE LEADS (Admin Only)
   // ==========================================
-  app.delete('/api/leads/:id', authenticateToken, requireAdmin, (req: Request, res: Response) => {
+  app.delete('/api/leads/:id', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
     const leadId = Number(req.params.id);
     const lead = queryOne<any>('SELECT * FROM leads WHERE id = ? AND deleted_at IS NULL', [leadId]);
     if (!lead) {
@@ -753,7 +1565,51 @@ export async function createApp() {
       return;
     }
 
-    runQuery("UPDATE leads SET deleted_at = datetime('now'), updated_at = datetime('now') WHERE id = ?", [leadId]);
+    const deletedAt = new Date().toISOString();
+    if (supabasePersistenceEnabled()) {
+      try {
+        await setSupabaseLeadDeleted({
+          leadId,
+          name: lead.name,
+          deletedAt,
+          sheetRowId: lead.sheet_row_id || null,
+          deletedBy: req.user!.name,
+        });
+      } catch (error) {
+        console.error('Failed to persist lead deletion in Supabase:', error);
+        res.status(503).json({ error: 'Unable to move the lead to deleted leads.' });
+        return;
+      }
+    }
+    runQuery('UPDATE leads SET deleted_at = ?, updated_at = ? WHERE id = ?', [
+      deletedAt,
+      deletedAt,
+      leadId,
+    ]);
+
+    // The Google Sheet is the source of truth for Agent Leads, so tombstone
+    // this lead: otherwise the next sync would re-import it from the sheet and
+    // it would reappear after the admin deleted it.
+    suppressLead({
+      id: leadId,
+      name: lead.name,
+      sheet_row_id: lead.sheet_row_id || null,
+      deletedBy: req.user!.name,
+    });
+
+    // If this lead came from the Agent Leads sheet, drop its row there too.
+    let googleSheets = null;
+    const sourceBufferRow = queryOne<{ id: number; sheet_row_id: string }>(
+      'SELECT id, sheet_row_id FROM sheets_buffer WHERE LOWER(TRIM(name)) = ?',
+      [(lead.name || '').trim().toLowerCase()]
+    );
+    if (sourceBufferRow) {
+      googleSheets = await deleteRowFromGoogleSheet(
+        lead.name,
+        sourceBufferRow.sheet_row_id || lead.sheet_row_id || null
+      );
+      deleteSheetRow(sourceBufferRow.id);
+    }
 
     runQuery(
       `INSERT INTO activity_log (lead_id, author_id, note, created_at)
@@ -761,10 +1617,14 @@ export async function createApp() {
       [leadId, req.user!.id, `Lead soft-deleted by ${req.user!.name}.`]
     );
 
-    res.json({ success: true, message: 'Lead moved to deleted leads' });
+    res.json({
+      success: true,
+      message: 'Lead moved to deleted leads',
+      googleSheets,
+    });
   });
 
-  app.patch('/api/leads/:id/restore', authenticateToken, requireAdmin, (req: Request, res: Response) => {
+  app.patch('/api/leads/:id/restore', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
     const leadId = Number(req.params.id);
     const lead = queryOne<any>('SELECT * FROM leads WHERE id = ? AND deleted_at IS NOT NULL', [leadId]);
     if (!lead) {
@@ -772,7 +1632,23 @@ export async function createApp() {
       return;
     }
 
+    if (supabasePersistenceEnabled()) {
+      try {
+        await setSupabaseLeadDeleted({
+          leadId,
+          name: lead.name,
+          deletedAt: null,
+        });
+      } catch (error) {
+        console.error('Failed to persist lead restoration in Supabase:', error);
+        res.status(503).json({ error: 'Unable to restore the lead from deleted leads.' });
+        return;
+      }
+    }
     runQuery("UPDATE leads SET deleted_at = NULL, updated_at = datetime('now') WHERE id = ?", [leadId]);
+
+    // Lift the tombstone so this lead can sync from the sheet again.
+    unsuppressLead(lead.name);
 
     runQuery(
       `INSERT INTO activity_log (lead_id, author_id, note, created_at)
@@ -801,8 +1677,9 @@ export async function createApp() {
         const lead = queryOne<any>('SELECT * FROM leads WHERE id = ?', [leadId]);
         if (!lead) continue;
 
-        if (user.role === 'employee' && lead.assigned_to !== user.id && assigned_to !== undefined) {
-          // Non-admin employees cannot bulk reassign leads they don't own
+        // An employee may bulk-update a lead they own or co-own, but never
+        // reassign one that isn't theirs (reassignment is an admin decision).
+        if (user.role === 'employee' && !userCanAccessLead(user, leadId, lead.assigned_to)) {
           continue;
         }
 
@@ -812,6 +1689,10 @@ export async function createApp() {
         if (assigned_to !== undefined) {
           if (user.role === 'admin') {
             const targetRepId = assigned_to === null ? null : Number(assigned_to);
+            // Bulk reassignment targets live staff only.
+            if (targetRepId !== null && !getStaffMember(targetRepId)) {
+              continue;
+            }
             updates.push('assigned_to = ?');
             params.push(targetRepId);
 
@@ -862,6 +1743,22 @@ export async function createApp() {
         }
 
         if (updates.length > 1) {
+          if (supabasePersistenceEnabled()) {
+            const targetId = assigned_to === undefined ? lead.assigned_to : (assigned_to === null ? null : Number(assigned_to));
+            const assignee = targetId === null
+              ? null
+              : queryOne<{ email: string }>('SELECT email FROM users WHERE id = ?', [targetId]);
+            try {
+              await mirrorLeadAssignmentToSupabase(leadId, assignee?.email || null, {
+                status: status || lead.status,
+                priority: priority || lead.priority,
+              });
+            } catch (error) {
+              console.error(`Failed to persist bulk lead update for lead ${leadId} in Supabase:`, error);
+              res.status(503).json({ error: 'Unable to save bulk lead changes to the database.' });
+              return;
+            }
+          }
           params.push(leadId);
           runQuery(`UPDATE leads SET ${updates.join(', ')} WHERE id = ?`, params);
         }
@@ -927,24 +1824,35 @@ export async function createApp() {
   // ==========================================
   // DASHBOARD STATS
   // ==========================================
-  app.get('/api/dashboard/stats', authenticateToken, (req: Request, res: Response) => {
+  app.get('/api/dashboard/stats', authenticateToken, async (req: Request, res: Response) => {
+    if (supabasePersistenceEnabled()) {
+      try {
+        await syncSupabaseLeadAssignmentsToSqlite();
+      } catch (error) {
+        console.error('Failed to refresh dashboard assignments from Supabase:', error);
+        res.status(503).json({ error: 'Unable to load current dashboard assignments.' });
+        return;
+      }
+    }
     const user = req.user!;
 
     if (user.role === 'admin') {
-      const totalLeads = Number(queryOne('SELECT COUNT(*) as cnt FROM leads')?.cnt || 0);
+      const totalLeads = Number(
+        queryOne('SELECT COUNT(*) as cnt FROM leads WHERE deleted_at IS NULL')?.cnt || 0
+      );
       const unassignedLeads = Number(
-        queryOne('SELECT COUNT(*) as cnt FROM leads WHERE assigned_to IS NULL')?.cnt || 0
+        queryOne('SELECT COUNT(*) as cnt FROM leads WHERE deleted_at IS NULL AND assigned_to IS NULL')?.cnt || 0
       );
 
       // Financial & pipeline metrics
       const totalPipelineValue = Number(
-        queryOne("SELECT SUM(COALESCE(estimated_value, 15000)) as val FROM leads WHERE status NOT IN ('Closed Won', 'Closed Lost')")?.val || 0
+        queryOne("SELECT SUM(COALESCE(estimated_value, 15000)) as val FROM leads WHERE deleted_at IS NULL AND status NOT IN ('Closed Won', 'Closed Lost')")?.val || 0
       );
       const wonRevenue = Number(
-        queryOne("SELECT SUM(COALESCE(estimated_value, 15000)) as val FROM leads WHERE status = 'Closed Won'")?.val || 0
+        queryOne("SELECT SUM(COALESCE(estimated_value, 15000)) as val FROM leads WHERE deleted_at IS NULL AND status = 'Closed Won'")?.val || 0
       );
       const avgDealSize = Math.round(
-        Number(queryOne("SELECT AVG(COALESCE(estimated_value, 15000)) as val FROM leads")?.val || 18500)
+        Number(queryOne("SELECT AVG(estimated_value) as val FROM leads WHERE deleted_at IS NULL")?.val || 0)
       );
 
       // Status breakdown
@@ -952,26 +1860,123 @@ export async function createApp() {
       const statusCounts: Record<string, number> = {};
       for (const st of statuses) {
         statusCounts[st] = Number(
-          queryOne('SELECT COUNT(*) as cnt FROM leads WHERE status = ?', [st])?.cnt || 0
+          queryOne('SELECT COUNT(*) as cnt FROM leads WHERE deleted_at IS NULL AND status = ?', [st])?.cnt || 0
         );
       }
 
       const closedWonCount = statusCounts['Closed Won'] || 0;
       const closedLostCount = statusCounts['Closed Lost'] || 0;
       const resolvedDeals = closedWonCount + closedLostCount;
-      const winRate = resolvedDeals > 0 ? Math.round((closedWonCount / resolvedDeals) * 100) : (totalLeads > 0 ? 33 : 0);
+      const winRate = resolvedDeals > 0 ? Math.round((closedWonCount / resolvedDeals) * 100) : 0;
 
-      // Employee breakdown with individual pipeline values
+      // Employee breakdown uses the same ownership rule as employee profiles:
+      // primary ownership or a co-assignment, excluding deleted clients.
       const employeeBreakdown = queryAll(
-        `SELECT u.id, u.name, u.email, 
-                COUNT(l.id) as lead_count,
-                COALESCE(SUM(CASE WHEN l.status != 'Closed Lost' THEN COALESCE(l.estimated_value, 15000) ELSE 0 END), 0) as pipeline_value
+        `SELECT u.id, u.name, u.email,
+                (SELECT COUNT(*) FROM leads l
+                 WHERE l.deleted_at IS NULL AND (l.assigned_to = u.id OR EXISTS (
+                   SELECT 1 FROM lead_co_assignments ca WHERE ca.lead_id = l.id AND ca.user_id = u.id
+                 ))) as lead_count,
+                (SELECT COUNT(*) FROM leads l
+                 WHERE l.deleted_at IS NULL AND l.status = 'Demo Scheduled'
+                   AND (l.assigned_to = u.id OR EXISTS (
+                     SELECT 1 FROM lead_co_assignments ca WHERE ca.lead_id = l.id AND ca.user_id = u.id
+                   ))) as demo_count,
+                (SELECT COUNT(*) FROM leads l
+                 WHERE l.deleted_at IS NULL AND l.source = 'Website Form'
+                   AND (l.assigned_to = u.id OR EXISTS (
+                     SELECT 1 FROM lead_co_assignments ca WHERE ca.lead_id = l.id AND ca.user_id = u.id
+                   ))) as submission_count,
+                (SELECT COALESCE(SUM(COALESCE(l.estimated_value, 15000)), 0) FROM leads l
+                 WHERE l.deleted_at IS NULL AND l.status NOT IN ('Closed Won', 'Closed Lost')
+                   AND (l.assigned_to = u.id OR EXISTS (
+                     SELECT 1 FROM lead_co_assignments ca WHERE ca.lead_id = l.id AND ca.user_id = u.id
+                   ))) as pipeline_value,
+                (SELECT COUNT(*) FROM tasks t WHERE t.assigned_to = u.id AND t.status = 'pending') as pending_tasks,
+                (SELECT COUNT(*) FROM tasks t WHERE t.assigned_to = u.id AND t.status = 'completed') as completed_tasks,
+                (SELECT COUNT(*) FROM tasks t WHERE t.assigned_to = u.id) as total_tasks
          FROM users u
-         LEFT JOIN leads l ON u.id = l.assigned_to
          WHERE u.role = 'employee'
          GROUP BY u.id
          ORDER BY lead_count DESC`
       );
+
+      // Live complaint workload per employee (open conversations they handle).
+      const workloadComplaints = await Promise.all(
+        employeeBreakdown.map((row: any) => getComplaintTotals({ employeeId: row.id }))
+      );
+      employeeBreakdown.forEach((row: any, index: number) => {
+        row.active_complaints = workloadComplaints[index].active;
+        row.total_complaints = workloadComplaints[index].total;
+        row.resolved_complaints = workloadComplaints[index].resolved;
+        row.reopened_complaints = workloadComplaints[index].reopenedComplaints;
+      });
+
+      // Staffing totals — live directory counts, no hardcoded headcount.
+      const totalEmployees = Number(
+        queryOne(`SELECT COUNT(*) as cnt FROM users WHERE role IN ('admin', 'employee')`)?.cnt || 0
+      );
+      const adminCount = Number(
+        queryOne(`SELECT COUNT(*) as cnt FROM users WHERE role = 'admin'`)?.cnt || 0
+      );
+      const employeeCount = Number(
+        queryOne(`SELECT COUNT(*) as cnt FROM users WHERE role = 'employee'`)?.cnt || 0
+      );
+      const totalSubmissions = Number(
+        queryOne(
+          `SELECT COUNT(*) as cnt FROM leads
+           WHERE deleted_at IS NULL AND source = 'Website Form'`
+        )?.cnt || 0
+      );
+
+      // New clients: recent intake + a 6-month acquisition trend for the chart.
+      const newClientsLast7 = Number(
+        queryOne(
+          `SELECT COUNT(*) as cnt FROM leads
+           WHERE deleted_at IS NULL AND created_at >= datetime('now', '-7 days')`
+        )?.cnt || 0
+      );
+      const newClientsLast30 = Number(
+        queryOne(
+          `SELECT COUNT(*) as cnt FROM leads
+           WHERE deleted_at IS NULL AND created_at >= datetime('now', '-30 days')`
+        )?.cnt || 0
+      );
+      const trendRows = queryAll<{ month: string; cnt: number }>(
+        `SELECT strftime('%Y-%m', created_at) as month, COUNT(*) as cnt
+         FROM leads
+         WHERE deleted_at IS NULL
+           AND created_at >= datetime('now', '-6 months', 'start of month')
+         GROUP BY month`
+      );
+      const clientTrend: Array<{ month: string; label: string; count: number }> = [];
+      const trendNow = new Date();
+      for (let i = 5; i >= 0; i--) {
+        const d = new Date(trendNow.getFullYear(), trendNow.getMonth() - i, 1);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        const found = trendRows.find((r) => r.month === key);
+        clientTrend.push({
+          month: key,
+          label: d.toLocaleString('en-US', { month: 'short' }),
+          count: Number(found?.cnt || 0),
+        });
+      }
+
+      // Complaints by status (Active / Resolved) + reopen totals.
+      const complaints = await getComplaintTotals();
+
+      // Task workload across the whole team.
+      const taskTotals = queryOne<Record<string, any>>(
+        `SELECT COUNT(*) as total,
+                SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) as completed,
+                SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending
+         FROM tasks`
+      );
+      const tasksOverview = {
+        total: Number(taskTotals?.total || 0),
+        completed: Number(taskTotals?.completed || 0),
+        pending: Number(taskTotals?.pending || 0),
+      };
 
       // Region breakdown
       const regionBreakdown = queryAll(
@@ -984,6 +1989,7 @@ export async function createApp() {
                  WHERE ar.field_name = 'region' AND ar.field_value = l.region AND ar.is_active = 1 
                  LIMIT 1) as active_rep_name
          FROM leads l
+         WHERE l.deleted_at IS NULL
          GROUP BY l.region
          ORDER BY lead_count DESC`
       );
@@ -991,10 +1997,12 @@ export async function createApp() {
       // Live recent activity
       const recentActivity = queryAll(
         `SELECT a.id, a.lead_id, l.name as lead_name, l.company as lead_company,
-                u.name as author_name, u.role as author_role, a.note, a.created_at
+                COALESCE(a.author_name, u.name) as author_name,
+                COALESCE(a.author_role, u.role) as author_role, a.note, a.created_at
          FROM activity_log a
          JOIN leads l ON a.lead_id = l.id
          JOIN users u ON a.author_id = u.id
+         WHERE l.deleted_at IS NULL
          ORDER BY a.created_at DESC
          LIMIT 6`
       );
@@ -1015,14 +2023,28 @@ export async function createApp() {
         regionBreakdown,
         recentActivity,
         totalEmailsSent,
+        // --- Redesign additions (all live-computed above) ---
+        totalEmployees,
+        adminCount,
+        employeeCount,
+        totalSubmissions,
+        newClients: { last7: newClientsLast7, last30: newClientsLast30 },
+        clientTrend,
+        complaints,
+        tasksOverview,
       });
     } else {
-      // Employee stats
+      // Employee stats. A lead counts as "mine" if I own it OR co-own it
+      // (co-ownership comes from website-type routing).
+      const myLead = (alias: string) =>
+        `(${alias}.deleted_at IS NULL AND (${alias}.assigned_to = ? OR EXISTS (SELECT 1 FROM lead_co_assignments c WHERE c.lead_id = ${alias}.id AND c.user_id = ?)))`;
+
       const statuses = ['New', 'Contacted', 'Demo Scheduled', 'Negotiation', 'Closed Won', 'Closed Lost'];
       const statusCounts: Record<string, number> = {};
       for (const st of statuses) {
         statusCounts[st] = Number(
-          queryOne('SELECT COUNT(*) as cnt FROM leads WHERE assigned_to = ? AND status = ?', [
+          queryOne(`SELECT COUNT(*) as cnt FROM leads WHERE ${myLead('leads')} AND status = ?`, [
+            user.id,
             user.id,
             st,
           ])?.cnt || 0
@@ -1030,48 +2052,51 @@ export async function createApp() {
       }
 
       const totalAssigned = Number(
-        queryOne('SELECT COUNT(*) as cnt FROM leads WHERE assigned_to = ?', [user.id])?.cnt || 0
+        queryOne(`SELECT COUNT(*) as cnt FROM leads WHERE ${myLead('leads')}`, [user.id, user.id])?.cnt || 0
       );
 
       const myPipelineValue = Number(
         queryOne(
-          "SELECT SUM(COALESCE(estimated_value, 15000)) as val FROM leads WHERE assigned_to = ? AND status NOT IN ('Closed Won', 'Closed Lost')",
-          [user.id]
+          `SELECT SUM(COALESCE(estimated_value, 15000)) as val FROM leads WHERE ${myLead('leads')} AND status NOT IN ('Closed Won', 'Closed Lost')`,
+          [user.id, user.id]
         )?.val || 0
       );
 
       const myWonRevenue = Number(
         queryOne(
-          "SELECT SUM(COALESCE(estimated_value, 15000)) as val FROM leads WHERE assigned_to = ? AND status = 'Closed Won'",
-          [user.id]
+          `SELECT SUM(COALESCE(estimated_value, 15000)) as val FROM leads WHERE ${myLead('leads')} AND status = 'Closed Won'`,
+          [user.id, user.id]
         )?.val || 0
       );
 
       const highPriorityCount = Number(
-        queryOne("SELECT COUNT(*) as cnt FROM leads WHERE assigned_to = ? AND priority = 'High'", [user.id])?.cnt || 0
+        queryOne(`SELECT COUNT(*) as cnt FROM leads WHERE ${myLead('leads')} AND priority = 'High'`, [
+          user.id,
+          user.id,
+        ])?.cnt || 0
       );
 
       // Recently assigned leads (up to 5) with priority and value
       const recentlyAssigned = queryAll(
         `SELECT id, name, email, phone, company, region, status, priority, estimated_value, created_at, updated_at
          FROM leads
-         WHERE assigned_to = ?
+         WHERE ${myLead('leads')}
          ORDER BY created_at DESC
          LIMIT 5`,
-        [user.id]
+        [user.id, user.id]
       );
 
       // Recent activity on employee's leads
       const recentActivity = queryAll(
         `SELECT a.id, a.lead_id, l.name as lead_name, l.company as lead_company,
-                u.name as author_name, a.note, a.created_at
+                COALESCE(a.author_name, u.name) as author_name, a.note, a.created_at
          FROM activity_log a
          JOIN leads l ON a.lead_id = l.id
          JOIN users u ON a.author_id = u.id
-         WHERE l.assigned_to = ?
+         WHERE ${myLead('l')}
          ORDER BY a.created_at DESC
          LIMIT 5`,
-        [user.id]
+        [user.id, user.id]
       );
 
       res.json({
@@ -1090,53 +2115,452 @@ export async function createApp() {
   // ==========================================
   // USERS MANAGEMENT (Admin Only)
   // ==========================================
-  app.get('/api/users', authenticateToken, (req: Request, res: Response) => {
-    // Both admin and employee can get employee list for display purposes, but password hashes are excluded
-    const users = queryAll(
-      `SELECT u.id, u.name, u.email, u.role, u.created_at,
-              COUNT(l.id) as active_lead_count
-       FROM users u
-       LEFT JOIN leads l ON u.id = l.assigned_to
-       GROUP BY u.id
-       ORDER BY u.role ASC, u.name ASC`
-    );
-    res.json({ users });
+  // Staff directory: admins and employees only.
+  // `client` accounts are deliberately excluded so no user dropdown in the app
+  // can ever offer one. New team members created by an admin through
+  // POST /api/users appear here automatically, since this is read live from the
+  // users table rather than a hardcoded list. Password hashes are never exposed.
+  app.get('/api/users', authenticateToken, async (req: Request, res: Response) => {
+    try {
+      if (!supabasePersistenceEnabled()) {
+        res.status(503).json({ error: 'Supabase staff directory is not configured.' });
+        return;
+      }
+      const remoteStaff = await listSupabaseStaff();
+      syncSupabaseStaffToSqlite(remoteStaff);
+      const emails = remoteStaff.map((staff) => staff.email.toLowerCase());
+      if (!emails.length) {
+        res.json({ users: [] });
+        return;
+      }
+      const users = queryAll(
+        `SELECT u.id, u.name, u.email, u.role, u.created_at,
+                (SELECT COUNT(*) FROM leads l
+                 WHERE l.deleted_at IS NULL AND (l.assigned_to = u.id OR EXISTS (
+                   SELECT 1 FROM lead_co_assignments ca WHERE ca.lead_id = l.id AND ca.user_id = u.id
+                 ))) as active_lead_count
+         FROM users u
+         WHERE u.role IN ('admin', 'employee')
+           AND lower(u.email) IN (${emails.map(() => '?').join(', ')})
+         GROUP BY u.id
+         ORDER BY u.role ASC, u.name ASC`,
+        emails
+      );
+      res.json({ users });
+    } catch (error) {
+      console.error('Failed to load staff directory from Supabase:', error);
+      res.status(503).json({ error: 'Unable to load the current staff directory.' });
+    }
   });
 
-  app.post('/api/users', authenticateToken, requireAdmin, (req: Request, res: Response) => {
+  // ==========================================
+  // EMPLOYEE PROFILE (admin only)
+  // ==========================================
+  // Performance cards for one employee: clients, demos, submissions, tasks and
+  // complaint handling — all aggregated live from the same tables the rest of
+  // the CRM reads, never from cached or hardcoded numbers.
+  app.get('/api/users/:id/stats', authenticateToken, async (req: Request, res: Response) => {
+    try {
+      const employeeId = Number(req.params.id);
+      if (!Number.isSafeInteger(employeeId) || employeeId <= 0) {
+        res.status(400).json({ error: 'Invalid employee id' });
+        return;
+      }
+      // Admins may view anyone; staff may only view their own stats.
+      if (req.user!.role !== 'admin' && req.user!.id !== employeeId) {
+        res.status(403).json({ error: 'You can only view your own statistics' });
+        return;
+      }
+      const employee = queryOne<{ id: number; name: string; email: string; role: string; created_at: string }>(
+        'SELECT id, name, email, role, created_at FROM users WHERE id = ?',
+        [employeeId]
+      );
+      if (!employee) {
+        res.status(404).json({ error: 'Employee not found' });
+        return;
+      }
+
+      // "Mine" = owned OR co-owned, the same rule every list screen uses.
+      const myLead = (alias = 'l') =>
+        `(${alias}.deleted_at IS NULL AND (${alias}.assigned_to = ? OR EXISTS (
+            SELECT 1 FROM lead_co_assignments ca WHERE ca.lead_id = ${alias}.id AND ca.user_id = ?)))`;
+      const scope = [employeeId, employeeId];
+
+      const totals = queryOne<Record<string, any>>(
+        `SELECT COUNT(*) AS total_clients,
+                SUM(CASE WHEN l.status = 'Demo Scheduled' THEN 1 ELSE 0 END) AS demos,
+                SUM(CASE WHEN l.source = 'Website Form' THEN 1 ELSE 0 END) AS submissions,
+                SUM(CASE WHEN l.status = 'Closed Won' THEN 1 ELSE 0 END) AS won_clients,
+                COALESCE(SUM(CASE WHEN l.status NOT IN ('Closed Won', 'Closed Lost')
+                    THEN COALESCE(l.estimated_value, 15000) ELSE 0 END), 0) AS active_pipeline,
+                COALESCE(SUM(CASE WHEN l.status = 'Closed Won'
+                    THEN COALESCE(l.estimated_value, 15000) ELSE 0 END), 0) AS won_revenue
+         FROM leads l WHERE ${myLead()}`,
+        scope
+      );
+
+      const statuses = ['New', 'Contacted', 'Demo Scheduled', 'Negotiation', 'Closed Won', 'Closed Lost'];
+      const statusCounts: Record<string, number> = {};
+      for (const st of statuses) {
+        statusCounts[st] = Number(
+          queryOne(`SELECT COUNT(*) AS cnt FROM leads l WHERE ${myLead()} AND l.status = ?`, [
+            ...scope,
+            st,
+          ])?.cnt || 0
+        );
+      }
+
+      const taskStats = queryOne<Record<string, any>>(
+        `SELECT COUNT(*) AS total,
+                SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed,
+                SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending
+         FROM tasks WHERE assigned_to = ?`,
+        [employeeId]
+      );
+
+      const recentClients = queryAll(
+        `SELECT id, name, company, status, priority, estimated_value, created_at
+         FROM leads l WHERE ${myLead()}
+         ORDER BY l.created_at DESC LIMIT 5`,
+        scope
+      );
+
+      const recentTasks = queryAll(
+        `SELECT t.id, t.title, t.due_date, t.status, t.priority, t.lead_id,
+                l.name AS lead_name, l.company AS lead_company
+         FROM tasks t
+         LEFT JOIN leads l ON l.id = t.lead_id
+         WHERE t.assigned_to = ?
+         ORDER BY CASE WHEN t.status = 'pending' THEN 0 ELSE 1 END, t.due_date ASC
+         LIMIT 5`,
+        [employeeId]
+      );
+
+      // Complaint handling: open / closed / reopened straight from the
+      // complaint system's own tables (Supabase or local mirror).
+      const complaints = await getComplaintTotals({ employeeId });
+
+      res.set('Cache-Control', 'no-store');
+      res.json({
+        employee,
+        cards: {
+          totalClients: Number(totals?.total_clients || 0),
+          demos: Number(totals?.demos || 0),
+          submissions: Number(totals?.submissions || 0),
+          wonClients: Number(totals?.won_clients || 0),
+          activePipeline: Number(totals?.active_pipeline || 0),
+          wonRevenue: Number(totals?.won_revenue || 0),
+          tasks: Number(taskStats?.total || 0),
+          tasksCompleted: Number(taskStats?.completed || 0),
+          tasksPending: Number(taskStats?.pending || 0),
+          complaintsHandled: complaints.total,
+          complaintsOpen: complaints.active,
+          complaintsClosed: complaints.resolved,
+          complaintsReopened: complaints.reopenedComplaints,
+          reopenEvents: complaints.reopened,
+        },
+        statusCounts,
+        complaints,
+        recentClients,
+        recentTasks,
+      });
+    } catch (error) {
+      console.error('Failed to load employee stats:', error);
+      res.status(503).json({ error: 'Unable to load employee performance stats.' });
+    }
+  });
+
+  // Lead chat history for one employee's client book — every note /
+  // activity entry on their owned + co-owned leads, merged chronologically.
+  // Admins may view anyone; staff may only view their own book.
+  app.get('/api/users/:id/lead-history', authenticateToken, (req: Request, res: Response) => {
+    try {
+      const employeeId = Number(req.params.id);
+      if (!Number.isSafeInteger(employeeId) || employeeId <= 0) {
+        res.status(400).json({ error: 'Invalid employee id' });
+        return;
+      }
+      if (req.user!.role !== 'admin' && req.user!.id !== employeeId) {
+        res.status(403).json({ error: 'You can only view your own history' });
+        return;
+      }
+      const employee = queryOne<{ id: number; name: string }>(
+        'SELECT id, name FROM users WHERE id = ?',
+        [employeeId]
+      );
+      if (!employee) {
+        res.status(404).json({ error: 'Employee not found' });
+        return;
+      }
+      const myLead = `(l.deleted_at IS NULL AND (l.assigned_to = ? OR EXISTS (
+        SELECT 1 FROM lead_co_assignments ca WHERE ca.lead_id = l.id AND ca.user_id = ?)))`;
+      const leads = queryAll<any>(
+        `SELECT l.id, l.name, l.email, l.phone, l.company, l.status, l.priority,
+                l.estimated_value, l.created_at, l.updated_at,
+                (SELECT COUNT(*) FROM activity_log a WHERE a.lead_id = l.id) AS notes_count
+         FROM leads l WHERE ${myLead} ORDER BY l.updated_at DESC`,
+        [employeeId, employeeId]
+      );
+      const leadIds = leads.map((l: any) => l.id);
+      let activity: any[] = [];
+      if (leadIds.length > 0) {
+        const placeholders = leadIds.map(() => '?').join(',');
+        activity = queryAll(
+          `SELECT a.id, a.lead_id, l.name AS lead_name, l.company AS lead_company,
+                  COALESCE(a.author_name, u.name) AS author_name,
+                  COALESCE(a.author_role, u.role) AS author_role,
+                  a.note, a.created_at
+           FROM activity_log a
+           JOIN leads l ON l.id = a.lead_id
+           JOIN users u ON u.id = a.author_id
+           WHERE a.lead_id IN (${placeholders})
+           ORDER BY a.created_at ASC LIMIT 500`,
+          leadIds
+        );
+      }
+      res.set('Cache-Control', 'no-store');
+      res.json({ leads, activity, totalClients: leads.length, totalMessages: activity.length });
+    } catch (error) {
+      console.error('Failed to load employee lead history:', error);
+      res.status(503).json({ error: 'Unable to load the lead history.' });
+    }
+  });
+
+  // Complete complaint + chat history for one employee's client book —
+  // every conversation and every status change, merged chronologically.
+  // Admins may view anyone; staff may only view their own book.
+  app.get('/api/users/:id/history', authenticateToken, async (req: Request, res: Response) => {
+    try {
+      const employeeId = Number(req.params.id);
+      if (!Number.isSafeInteger(employeeId) || employeeId <= 0) {
+        res.status(400).json({ error: 'Invalid employee id' });
+        return;
+      }
+      if (req.user!.role !== 'admin' && req.user!.id !== employeeId) {
+        res.status(403).json({ error: 'You can only view your own history' });
+        return;
+      }
+      const book = await getEmployeeComplaintBook(req.user!, employeeId);
+      if (!book) {
+        res.status(404).json({ error: 'Employee not found' });
+        return;
+      }
+      res.set('Cache-Control', 'no-store');
+      res.json(book);
+    } catch (error) {
+      console.error('Failed to load employee complaint history:', error);
+      res.status(503).json({ error: 'Unable to load the complaint history.' });
+    }
+  });
+
+  // Switch the active account to another staff member.
+  // Issues a normal session token for the target user so the top-bar account
+  // switcher can list every employee without storing their passwords.
+  //
+  // Any signed-in staff member may switch. Admins may switch to anyone;
+  // employees may switch to other employees but NOT to an admin account, which
+  // would otherwise be a privilege escalation from a lower role.
+  app.post('/api/users/switch', authenticateToken, async (req: Request, res: Response) => {
+    try {
+      if (supabasePersistenceEnabled()) {
+        syncSupabaseStaffToSqlite(await listSupabaseStaff());
+      }
+    } catch (error) {
+      console.error('Failed to refresh staff before account switch:', error);
+      res.status(503).json({ error: 'Unable to verify the current staff directory.' });
+      return;
+    }
+    const userId = Number(req.body?.user_id);
+    if (!Number.isFinite(userId) || userId <= 0) {
+      res.status(400).json({ error: 'A valid user_id is required' });
+      return;
+    }
+    const target = queryOne<{ id: number; name: string; email: string; role: string }>(
+      'SELECT id, name, email, role FROM users WHERE id = ?',
+      [userId]
+    );
+    if (!target) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+    // Client accounts are not staff and can never be switched to.
+    if (target.role === 'client') {
+      res.status(403).json({ error: 'Client accounts cannot be used for account switching' });
+      return;
+    }
+    // An employee must not be able to become an admin.
+    if (req.user!.role !== 'admin' && target.role === 'admin') {
+      res.status(403).json({ error: 'Only admins can switch to an admin account' });
+      return;
+    }
+    const payload: UserPayload = {
+      id: target.id,
+      email: target.email,
+      name: target.name,
+      role: target.role as UserPayload['role'],
+    };
+    res.json({ success: true, token: generateToken(payload), user: payload });
+  });
+
+  app.post('/api/users', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
     const { name, email, tempPassword, role } = req.body;
     if (!name || !email || !tempPassword) {
       res.status(400).json({ error: 'Name, email, and temporary password are required' });
       return;
     }
 
-    const existing = queryOne('SELECT id FROM users WHERE email = ?', [email.toLowerCase().trim()]);
+    const existing = queryOne('SELECT id FROM users WHERE LOWER(email) = ?', [email.toLowerCase().trim()]);
     if (existing) {
       res.status(400).json({ error: 'A user with this email already exists' });
       return;
     }
 
-    const hash = bcrypt.hashSync(tempPassword, 10);
+    const hash = bcrypt.hashSync(String(tempPassword), 10);
     const userRole = role === 'admin' ? 'admin' : 'employee';
-
-    const insertRes = runQuery(
-      `INSERT INTO users (name, email, password_hash, role, created_at)
-       VALUES (?, ?, ?, ?, datetime('now'))`,
-      [name.trim(), email.toLowerCase().trim(), hash, userRole]
-    );
-
-    res.status(201).json({
-      success: true,
-      user: {
-        id: insertRes.lastInsertRowid,
+    const normalizedEmail = email.toLowerCase().trim();
+    try {
+      if (!supabasePersistenceEnabled()) {
+        res.status(503).json({ error: 'Supabase persistence is not configured.' });
+        return;
+      }
+      const maxId = queryOne<{ id: number }>('SELECT COALESCE(MAX(id), 0) AS id FROM users');
+      const id = await createSupabaseStaff({
+        minId: Number(maxId?.id || 0) + 1,
         name: name.trim(),
-        email: email.toLowerCase().trim(),
+        email: normalizedEmail,
         role: userRole,
-      },
-    });
+        passwordHash: hash,
+      });
+      runQuery(
+        `INSERT INTO users (id, name, email, password_hash, role, created_at)
+         VALUES (?, ?, ?, ?, ?, datetime('now'))`,
+        [id, name.trim(), normalizedEmail, hash, userRole]
+      );
+      runQuery(
+        `INSERT INTO supabase_sync_ids (entity, local_id, remote_id)
+         VALUES ('user', ?, ?)
+         ON CONFLICT(entity, local_id) DO UPDATE SET remote_id = excluded.remote_id`,
+        [id, supabaseUserUuid(id)]
+      );
+      res.status(201).json({
+        success: true,
+        user: { id, name: name.trim(), email: normalizedEmail, role: userRole },
+      });
+    } catch (error) {
+      console.error('Failed to create staff account in Supabase:', error);
+      const message = error instanceof Error ? error.message : '';
+      res.status(message.includes('already exists') ? 400 : 503).json({
+        error: message.includes('already exists')
+          ? message
+          : 'Unable to create the employee account in the database.',
+      });
+    }
   });
 
-  app.patch('/api/users/:id/password', authenticateToken, requireAdmin, (req: Request, res: Response) => {
+  // Edit an employee's profile (name / email / role).
+  // Password changes are handled separately by PATCH /api/users/:id/password
+  // so that a profile edit can never silently reset someone's credentials.
+  app.patch('/api/users/:id', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+    const userId = Number(req.params.id);
+    const { name, email, role } = req.body;
+
+    const target = queryOne<{ id: number; name: string; email: string; role: string }>(
+      'SELECT id, name, email, role FROM users WHERE id = ?',
+      [userId]
+    );
+    if (!target) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    const updates: string[] = [];
+    const params: any[] = [];
+
+    if (typeof name === 'string' && name.trim()) {
+      updates.push('name = ?');
+      params.push(name.trim());
+    }
+
+    if (typeof email === 'string' && email.trim()) {
+      const normalizedEmail = email.trim().toLowerCase();
+      // Case-insensitive duplicate check, excluding the row being edited.
+      const clash = queryOne(
+        'SELECT id FROM users WHERE LOWER(email) = ? AND id != ?',
+        [normalizedEmail, userId]
+      );
+      if (clash) {
+        res.status(400).json({ error: 'A user with this email already exists' });
+        return;
+      }
+      updates.push('email = ?');
+      params.push(normalizedEmail);
+    }
+
+    if (typeof role === 'string' && role) {
+      if (!['admin', 'employee', 'client'].includes(role)) {
+        res.status(400).json({ error: 'Invalid role' });
+        return;
+      }
+      // Never allow the last remaining admin to be demoted, which would
+      // lock everyone out of the employee-management screens entirely.
+      if (target.role === 'admin' && role !== 'admin') {
+        const adminCount = queryOne<{ c: number }>(
+          "SELECT COUNT(*) as c FROM users WHERE role = 'admin'"
+        );
+        if (Number(adminCount?.c || 0) <= 1) {
+          res.status(400).json({ error: 'Cannot demote the only remaining admin' });
+          return;
+        }
+      }
+      updates.push('role = ?');
+      params.push(role);
+    }
+
+    if (updates.length === 0) {
+      res.status(400).json({ error: 'No valid fields supplied to update' });
+      return;
+    }
+
+    const updatedName =
+      typeof name === 'string' && name.trim() ? name.trim() : target.name;
+    const updatedEmail =
+      typeof email === 'string' && email.trim() ? email.trim().toLowerCase() : target.email;
+    const updatedRole = typeof role === 'string' && role ? role : target.role;
+    try {
+      if (!supabasePersistenceEnabled()) {
+        res.status(503).json({ error: 'Supabase persistence is not configured.' });
+        return;
+      }
+      await updateSupabaseStaff({
+        localId: userId,
+        oldEmail: target.email,
+        name: updatedName,
+        email: updatedEmail,
+        role: updatedRole as 'admin' | 'employee' | 'client',
+      });
+    } catch (error) {
+      console.error('Failed to update staff account in Supabase:', error);
+      const message = error instanceof Error ? error.message : '';
+      res.status(message.includes('already exists') ? 400 : 503).json({
+        error: message.includes('already exists')
+          ? message
+          : 'Unable to update the employee account in the database.',
+      });
+      return;
+    }
+
+    params.push(userId);
+    runQuery(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, params);
+    ensureAdminWebsiteTypeAssignments();
+
+    const updated = queryOne<{ id: number; name: string; email: string; role: string }>(
+      'SELECT id, name, email, role FROM users WHERE id = ?',
+      [userId]
+    );
+    res.json({ success: true, user: updated });
+  });
+
+  app.patch('/api/users/:id/password', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
     const userId = Number(req.params.id);
     const { newPassword } = req.body;
 
@@ -1145,22 +2569,93 @@ export async function createApp() {
       return;
     }
 
+    const target = queryOne<{ email: string }>('SELECT email FROM users WHERE id = ?', [userId]);
+    if (!target) {
+      res.status(404).json({ error: 'Employee not found' });
+      return;
+    }
     const hash = bcrypt.hashSync(newPassword, 10);
+    try {
+      if (!supabasePersistenceEnabled()) {
+        res.status(503).json({ error: 'Supabase persistence is not configured.' });
+        return;
+      }
+      await resetSupabaseStaffPassword(userId, target.email, hash);
+    } catch (error) {
+      console.error('Failed to reset staff password in Supabase:', error);
+      res.status(503).json({ error: 'Unable to update the employee password in the database.' });
+      return;
+    }
     runQuery('UPDATE users SET password_hash = ? WHERE id = ?', [hash, userId]);
     res.json({ success: true, message: 'Password reset successfully' });
   });
 
-  app.delete('/api/users/:id', authenticateToken, requireAdmin, (req: Request, res: Response) => {
+  app.delete('/api/users/:id', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
     const userId = Number(req.params.id);
     if (userId === req.user!.id) {
       res.status(400).json({ error: 'You cannot remove your own admin account' });
       return;
     }
 
-    // 1. Unassign leads from this user
+    const target = queryOne<{ id: number; name: string; email: string; role: string }>(
+      'SELECT id, name, email, role FROM users WHERE id = ?',
+      [userId]
+    );
+    if (!target) {
+      res.status(404).json({ error: 'Employee not found — they may already have been removed' });
+      return;
+    }
+    // Never delete the last remaining admin: nobody could manage staff after.
+    if (target.role === 'admin') {
+      const adminCount = queryOne<{ c: number }>(
+        "SELECT COUNT(*) as c FROM users WHERE role = 'admin'"
+      );
+      if (Number(adminCount?.c || 0) <= 1) {
+        res.status(400).json({ error: 'Cannot delete the only remaining admin' });
+        return;
+      }
+    }
+
+    try {
+      if (!supabasePersistenceEnabled()) {
+        res.status(503).json({ error: 'Supabase persistence is not configured.' });
+        return;
+      }
+      await deleteSupabaseStaff({
+        localId: userId,
+        email: target.email,
+        adminEmail: req.user!.email,
+      });
+    } catch (error) {
+      console.error('Failed to delete staff account from Supabase:', error);
+      res.status(503).json({ error: 'Unable to remove the employee from the database.' });
+      return;
+    }
+
+    // 1. Release anything they owned: leads/tasks/proposals go back to the pool
+    // so the DB never keeps an assignment pointing at a deleted account, and no
+    // dropdown can offer them again.
     runQuery('UPDATE leads SET assigned_to = NULL WHERE assigned_to = ?', [userId]);
 
-    // 2. Delete assignment rules pointing to this user
+    // 1b. Drop their co-ownership and website-type routing membership.
+    runQuery('DELETE FROM lead_co_assignments WHERE user_id = ?', [userId]);
+    runQuery('DELETE FROM website_type_assignments WHERE user_id = ?', [userId]);
+
+    // 1c. Release their open tasks and authored proposals back to the pool.
+    runQuery('UPDATE tasks SET assigned_to = NULL WHERE assigned_to = ?', [userId]);
+    runQuery('UPDATE proposals SET created_by = NULL WHERE created_by = ?', [userId]);
+    // Keep historical attribution while releasing the activity-log FK.
+    runQuery(
+      `UPDATE activity_log
+       SET author_name = COALESCE(author_name, ?),
+           author_role = COALESCE(author_role, ?),
+           author_id = ?
+       WHERE author_id = ?`,
+      [target.name, target.role, req.user!.id, userId]
+    );
+
+    // 2. Delete region routing rules pointing to this user (they can no longer
+    // receive projects through routing), plus their notifications.
     runQuery('DELETE FROM assignment_rules WHERE assign_to_user_id = ?', [userId]);
 
     // 3. Delete user notifications
@@ -1168,6 +2663,11 @@ export async function createApp() {
 
     // 4. Delete user
     runQuery('DELETE FROM users WHERE id = ?', [userId]);
+    runQuery(
+      `DELETE FROM supabase_sync_ids WHERE entity = 'user' AND local_id = ?`,
+      [userId]
+    );
+    ensureAdminWebsiteTypeAssignments();
 
     res.json({ success: true, message: 'Employee removed successfully' });
   });
@@ -1175,21 +2675,39 @@ export async function createApp() {
   // ==========================================
   // ASSIGNMENT RULES (Admin Only)
   // ==========================================
-  app.get('/api/assignment-rules', authenticateToken, requireAdmin, (req: Request, res: Response) => {
-    const rules = queryAll(
-      `SELECT r.*, u.name as assign_to_name, u.email as assign_to_email
-       FROM assignment_rules r
-       LEFT JOIN users u ON r.assign_to_user_id = u.id
-       ORDER BY r.priority ASC`
-    );
-    res.json({ rules });
+  app.get('/api/assignment-rules', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+    try {
+      if (!supabasePersistenceEnabled()) {
+        res.status(503).json({ error: 'Supabase routing rules are not configured.' });
+        return;
+      }
+      syncSupabaseStaffToSqlite(await listSupabaseStaff());
+      await syncAssignmentRulesToSupabase();
+      const rules = queryAll(
+        `SELECT r.*, u.name as assign_to_name, u.email as assign_to_email
+         FROM assignment_rules r
+         LEFT JOIN users u ON r.assign_to_user_id = u.id
+         ORDER BY r.priority ASC`
+      );
+      res.json({ rules });
+    } catch (error) {
+      console.error('Failed to load routing rules from Supabase:', error);
+      res.status(503).json({ error: 'Unable to load current routing rules.' });
+    }
   });
 
-  app.post('/api/assignment-rules', authenticateToken, requireAdmin, (req: Request, res: Response) => {
+  app.post('/api/assignment-rules', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
     const { field_name, field_value, assign_to_user_id, priority, is_active } = req.body;
 
     if (!field_name || !field_value || !assign_to_user_id) {
       res.status(400).json({ error: 'Field name, field value, and assignee are required' });
+      return;
+    }
+    // The assignee must be a live staff member (admin or employee). A deleted
+    // account id is rejected so routing can never hand a project to someone
+    // who no longer appears in any dropdown.
+    if (!getStaffMember(Number(assign_to_user_id))) {
+      res.status(400).json({ error: 'Assignee must be an active admin or employee' });
       return;
     }
 
@@ -1200,7 +2718,19 @@ export async function createApp() {
       rulePriority = (Number(maxP?.max_p) || 0) + 1;
     }
 
-    const insertRes = runQuery(
+    try {
+      if (!supabasePersistenceEnabled()) {
+        res.status(503).json({ error: 'Supabase persistence is not configured.' });
+        return;
+      }
+      const remoteId = await saveSupabaseAssignmentRule({
+        field_name: field_name.trim(),
+        field_value: field_value.trim(),
+        assign_to_user_id: Number(assign_to_user_id),
+        priority: rulePriority,
+        is_active: is_active !== undefined ? Boolean(is_active) : true,
+      });
+      const insertRes = runQuery(
       `INSERT INTO assignment_rules (field_name, field_value, assign_to_user_id, priority, is_active)
        VALUES (?, ?, ?, ?, ?)`,
       [
@@ -1210,26 +2740,60 @@ export async function createApp() {
         rulePriority,
         is_active !== undefined ? (is_active ? 1 : 0) : 1,
       ]
-    );
+      );
+      runQuery(
+        `INSERT INTO supabase_sync_ids (entity, local_id, remote_id)
+         VALUES ('assignment_rule', ?, ?)
+         ON CONFLICT(entity, local_id) DO UPDATE SET remote_id = excluded.remote_id`,
+        [insertRes.lastInsertRowid, remoteId]
+      );
 
-    const created = queryOne(
-      `SELECT r.*, u.name as assign_to_name
-       FROM assignment_rules r
-       LEFT JOIN users u ON r.assign_to_user_id = u.id
-       WHERE r.id = ?`,
-      [insertRes.lastInsertRowid]
-    );
+      const created = queryOne(
+        `SELECT r.*, u.name as assign_to_name
+         FROM assignment_rules r
+         LEFT JOIN users u ON r.assign_to_user_id = u.id
+         WHERE r.id = ?`,
+        [insertRes.lastInsertRowid]
+      );
 
-    res.status(201).json({ success: true, rule: created });
+      res.status(201).json({ success: true, rule: created });
+    } catch (error) {
+      console.error('Failed to save routing rule to Supabase:', error);
+      res.status(503).json({ error: 'Unable to save the routing rule to the database.' });
+    }
   });
 
-  app.patch('/api/assignment-rules/:id', authenticateToken, requireAdmin, (req: Request, res: Response) => {
+  app.patch('/api/assignment-rules/:id', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
     const ruleId = Number(req.params.id);
     const { field_name, field_value, assign_to_user_id, priority, is_active } = req.body;
 
     const rule = queryOne('SELECT * FROM assignment_rules WHERE id = ?', [ruleId]);
     if (!rule) {
       res.status(404).json({ error: 'Rule not found' });
+      return;
+    }
+    if (assign_to_user_id !== undefined && !getStaffMember(Number(assign_to_user_id))) {
+      res.status(400).json({ error: 'Assignee must be an active admin or employee' });
+      return;
+    }
+
+    try {
+      if (!supabasePersistenceEnabled()) {
+        res.status(503).json({ error: 'Supabase persistence is not configured.' });
+        return;
+      }
+      await saveSupabaseAssignmentRule({
+        localId: ruleId,
+        field_name: field_name !== undefined ? field_name.trim() : rule.field_name,
+        field_value: field_value !== undefined ? field_value.trim() : rule.field_value,
+        assign_to_user_id:
+          assign_to_user_id !== undefined ? Number(assign_to_user_id) : rule.assign_to_user_id,
+        priority: priority !== undefined ? Number(priority) : rule.priority,
+        is_active: is_active !== undefined ? Boolean(is_active) : Boolean(rule.is_active),
+      });
+    } catch (error) {
+      console.error('Failed to update routing rule in Supabase:', error);
+      res.status(503).json({ error: 'Unable to update the routing rule in the database.' });
       return;
     }
 
@@ -1262,16 +2826,28 @@ export async function createApp() {
     res.json({ success: true, rule: updated });
   });
 
-  app.put('/api/assignment-rules/reorder', authenticateToken, requireAdmin, (req: Request, res: Response) => {
+  app.put('/api/assignment-rules/reorder', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
     const { ruleIds } = req.body;
     if (!Array.isArray(ruleIds)) {
       res.status(400).json({ error: 'ruleIds array is required' });
       return;
     }
 
-    ruleIds.forEach((id, index) => {
-      runQuery('UPDATE assignment_rules SET priority = ? WHERE id = ?', [index + 1, Number(id)]);
-    });
+    try {
+      if (!supabasePersistenceEnabled()) {
+        res.status(503).json({ error: 'Supabase persistence is not configured.' });
+        return;
+      }
+      await syncAssignmentRulesToSupabase();
+      await reorderSupabaseAssignmentRules(ruleIds.map(Number));
+      ruleIds.forEach((id, index) => {
+        runQuery('UPDATE assignment_rules SET priority = ? WHERE id = ?', [index + 1, Number(id)]);
+      });
+    } catch (error) {
+      console.error('Failed to reorder Supabase routing rules:', error);
+      res.status(503).json({ error: 'Unable to reorder the routing rules in the database.' });
+      return;
+    }
 
     const rules = queryAll(
       `SELECT r.*, u.name as assign_to_name
@@ -1283,9 +2859,24 @@ export async function createApp() {
     res.json({ success: true, rules });
   });
 
-  app.delete('/api/assignment-rules/:id', authenticateToken, requireAdmin, (req: Request, res: Response) => {
+  app.delete('/api/assignment-rules/:id', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
     const ruleId = Number(req.params.id);
+    try {
+      if (!supabasePersistenceEnabled()) {
+        res.status(503).json({ error: 'Supabase persistence is not configured.' });
+        return;
+      }
+      await deleteSupabaseAssignmentRule(ruleId);
+    } catch (error) {
+      console.error('Failed to delete routing rule from Supabase:', error);
+      res.status(503).json({ error: 'Unable to delete the routing rule from the database.' });
+      return;
+    }
     runQuery('DELETE FROM assignment_rules WHERE id = ?', [ruleId]);
+    runQuery(
+      `DELETE FROM supabase_sync_ids WHERE entity = 'assignment_rule' AND local_id = ?`,
+      [ruleId]
+    );
     res.json({ success: true, message: 'Rule deleted' });
   });
 
@@ -1422,9 +3013,12 @@ export async function createApp() {
       return;
     }
     const contacts = queryAll('SELECT * FROM contacts WHERE company_id = ? ORDER BY name ASC', [companyId]);
+    // Employees only see the deals they own or co-own via website-type routing.
+    const { clause, params: accessParams } = leadAccessFilter(req.user!);
     const deals = queryAll(
-      `SELECT l.*, u.name as assigned_to_name FROM leads l LEFT JOIN users u ON l.assigned_to = u.id WHERE l.company_id = ? ORDER BY l.created_at DESC`,
-      [companyId]
+      `SELECT l.*, u.name as assigned_to_name FROM leads l LEFT JOIN users u ON l.assigned_to = u.id
+       WHERE l.company_id = ?${clause} ORDER BY l.created_at DESC`,
+      [companyId, ...accessParams]
     );
     res.json({ company, contacts, deals });
   });
@@ -1492,9 +3086,12 @@ export async function createApp() {
       res.status(404).json({ error: 'Contact not found' });
       return;
     }
+    // Employees only see the deals they own or co-own via website-type routing.
+    const { clause, params: accessParams } = leadAccessFilter(req.user!);
     const deals = queryAll(
-      `SELECT l.*, u.name as assigned_to_name FROM leads l LEFT JOIN users u ON l.assigned_to = u.id WHERE l.contact_id = ? ORDER BY l.created_at DESC`,
-      [contactId]
+      `SELECT l.*, u.name as assigned_to_name FROM leads l LEFT JOIN users u ON l.assigned_to = u.id
+       WHERE l.contact_id = ?${clause} ORDER BY l.created_at DESC`,
+      [contactId, ...accessParams]
     );
     res.json({ contact, deals });
   });
@@ -1516,8 +3113,10 @@ export async function createApp() {
     const params: any[] = [];
 
     if (user.role === 'employee') {
-      sql += ' AND (t.assigned_to = ? OR l.assigned_to = ?)';
-      params.push(user.id, user.id);
+      // A co-owner routed to a lead must also see that lead's tasks.
+      sql +=
+        ' AND (t.assigned_to = ? OR l.assigned_to = ? OR EXISTS (SELECT 1 FROM lead_co_assignments c WHERE c.lead_id = l.id AND c.user_id = ?))';
+      params.push(user.id, user.id, user.id);
     }
 
     if (lead_id) {
@@ -1647,6 +3246,7 @@ export async function createApp() {
   // ==========================================
   app.get('/api/proposals', authenticateToken, (req: Request, res: Response) => {
     try {
+      const user = req.user!;
       const { lead_id, company_id, status } = req.query;
       let sql = `
         SELECT p.*, 
@@ -1674,6 +3274,14 @@ export async function createApp() {
         params.push(status);
       }
 
+      // Employees only see proposals for leads they own or co-own via
+      // website-type routing. Global (lead-less) proposals stay visible.
+      if (user.role === 'employee') {
+        sql +=
+          ' AND (p.lead_id IS NULL OR EXISTS (SELECT 1 FROM leads l WHERE l.id = p.lead_id AND (l.assigned_to = ? OR EXISTS (SELECT 1 FROM lead_co_assignments c WHERE c.lead_id = l.id AND c.user_id = ?))))';
+        params.push(user.id, user.id);
+      }
+
       sql += ' ORDER BY p.created_at DESC';
       const rows = queryAll<any>(sql, params);
 
@@ -1699,6 +3307,7 @@ export async function createApp() {
 
   app.get('/api/proposals/:id', authenticateToken, (req: Request, res: Response) => {
     try {
+      const user = req.user!;
       const id = Number(req.params.id);
       const proposal = queryOne<any>(
         `SELECT p.*, 
@@ -1716,6 +3325,18 @@ export async function createApp() {
       if (!proposal) {
         res.status(404).json({ error: 'Proposal not found' });
         return;
+      }
+
+      // Employee may only open proposals for leads they own or co-own.
+      if (user.role === 'employee' && proposal.lead_id) {
+        const ownerRow = queryOne<{ assigned_to: number | null }>(
+          'SELECT assigned_to FROM leads WHERE id = ?',
+          [Number(proposal.lead_id)]
+        );
+        if (!userCanAccessLead(user, Number(proposal.lead_id), ownerRow?.assigned_to ?? null)) {
+          res.status(403).json({ error: 'Forbidden: You do not have access to this proposal' });
+          return;
+        }
       }
 
       try {
@@ -1935,8 +3556,9 @@ export async function createApp() {
   // ==========================================
   // DAILY STANDUP & TEAM PRODUCTIVITY HUB API
   // ==========================================
-  app.get('/api/standup/briefing', authenticateToken, (req: Request, res: Response) => {
+  app.get('/api/standup/briefing', authenticateToken, async (req: Request, res: Response) => {
     try {
+      if (supabasePersistenceEnabled()) await syncSupabaseLeadAssignmentsToSqlite();
       const user = req.user!;
       const todayStr = new Date().toISOString().split('T')[0];
 
@@ -2311,7 +3933,9 @@ export async function createApp() {
       }
 
       const activities = queryAll(
-        `SELECT a.*, u.name as author_name FROM activity_log a JOIN users u ON a.author_id = u.id WHERE a.lead_id = ? ORDER BY a.created_at ASC`,
+        `SELECT a.*, COALESCE(a.author_name, u.name) as author_name
+         FROM activity_log a JOIN users u ON a.author_id = u.id
+         WHERE a.lead_id = ? ORDER BY a.created_at ASC`,
         [leadId]
       );
       const tasks = queryAll('SELECT * FROM tasks WHERE lead_id = ?', [leadId]);
@@ -2377,7 +4001,9 @@ export async function createApp() {
       }
 
       const activities = queryAll(
-        `SELECT a.*, u.name as author_name FROM activity_log a JOIN users u ON a.author_id = u.id WHERE a.lead_id = ? ORDER BY a.created_at ASC`,
+        `SELECT a.*, COALESCE(a.author_name, u.name) as author_name
+         FROM activity_log a JOIN users u ON a.author_id = u.id
+         WHERE a.lead_id = ? ORDER BY a.created_at ASC`,
         [leadId]
       );
 
@@ -2410,8 +4036,9 @@ export async function createApp() {
       `;
       const params: any[] = [];
       if (user.role === 'employee') {
-        leadsSql += ' WHERE l.assigned_to = ?';
-        params.push(user.id);
+        const { clause, params: accessParams } = leadAccessFilter(user, 'l');
+        leadsSql += ` WHERE 1=1${clause}`;
+        params.push(...accessParams);
       }
 
       const leads = queryAll(leadsSql, params);
@@ -2441,8 +4068,9 @@ export async function createApp() {
     `;
     const params: any[] = [];
     if (user.role === 'employee') {
-      sql += ' AND l.assigned_to = ?';
-      params.push(user.id);
+      const { clause, params: accessParams } = leadAccessFilter(user, 'l');
+      sql += clause;
+      params.push(...accessParams);
     }
     sql += ' ORDER BY l.updated_at DESC';
 
@@ -2487,8 +4115,9 @@ export async function createApp() {
     `;
     const leadParams = [likeParam, likeParam, likeParam];
     if (user.role === 'employee') {
-      leadsSql += ' AND l.assigned_to = ?';
-      leadParams.push(user.id as any);
+      const { clause, params: accessParams } = leadAccessFilter(user);
+      leadsSql += clause;
+      leadParams.push(...accessParams);
     }
     leadsSql += ' LIMIT 8';
     const leads = queryAll(leadsSql, leadParams);
@@ -2553,7 +4182,7 @@ export async function createApp() {
           message: row.message || 'Imported via bulk CSV upload.',
           region,
         };
-        const assignedUserId = evaluateLeadAssignment(candidate, rules);
+        const assignedUserId = pickNextAssigneeEmployee();
 
         // Check or create company
         let companyId = null;
@@ -2773,13 +4402,50 @@ export async function createApp() {
     }
   });
 
-  // Delete a row from Google Sheet Leads
-  app.delete('/api/integrations/google-sheets/buffer/:id', authenticateToken, (req: Request, res: Response) => {
+  // Delete a lead from the Agent Leads menu.
+  // The Google Sheet is the source of truth, so this also removes the row from
+  // the sheet itself (via the Apps Script bridge) and records a suppression so
+  // the lead cannot come back if the sheet delete could not be performed.
+  app.delete('/api/integrations/google-sheets/buffer/:id', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
     try {
       const id = parseInt(req.params.id, 10);
+      if (!Number.isFinite(id)) {
+        res.status(400).json({ error: 'Invalid row id' });
+        return;
+      }
+
+      const row = queryOne<{ id: number; name: string; sheet_row_id: string }>(
+        'SELECT id, name, sheet_row_id FROM sheets_buffer WHERE id = ?',
+        [id]
+      );
+      if (!row) {
+        res.status(404).json({ error: 'Row not found' });
+        return;
+      }
+
+      // 1. Ask Google Sheets to drop the row (no-op unless the bridge is set).
+      const sheetResult = await deleteRowFromGoogleSheet(row.name, row.sheet_row_id);
+
+      // 2. Tombstone the lead so it never returns, even if the sheet still has
+      //    the row (e.g. the bridge is not configured or Google was down).
+      suppressLead({
+        name: row.name,
+        sheet_row_id: row.sheet_row_id || null,
+        deletedBy: req.user!.name,
+      });
+
+      // 3. Drop it from the buffer/menu.
       deleteSheetRow(id);
-      res.json({ success: true, message: 'Row removed from Google Sheets buffer' });
+
+      res.json({
+        success: true,
+        message: sheetResult.deleted
+          ? 'Lead deleted from Agent Leads and from Google Sheets.'
+          : 'Lead deleted from Agent Leads.',
+        googleSheets: sheetResult,
+      });
     } catch (err) {
+      console.error('Error deleting sheet row:', err);
       res.status(500).json({ error: 'Failed to delete row' });
     }
   });
@@ -2832,15 +4498,13 @@ export async function createApp() {
   // Fetch new rows directly from the connected Google Sheet (auto-import, skip duplicates)
   app.post('/api/integrations/google-sheets/fetch-sheet', authenticateToken, async (req: Request, res: Response) => {
     try {
+      // fetchFromGoogleSheet() already makes the sheet the source of truth:
+      // it inserts new rows, updates edited ones and removes deleted ones.
+      // No name-based de-dup runs here, because the sheet may legitimately
+      // contain two different people who share a name — de-duping would drop a
+      // real row and break the 1:1 mirror. Manual de-dup is still available at
+      // POST /api/integrations/google-sheets/dedup.
       const result = await fetchFromGoogleSheet();
-      // Auto-dedup: remove duplicate rows (keep latest per name)
-      runQuery(`
-        DELETE FROM sheets_buffer
-        WHERE id NOT IN (
-          SELECT MAX(id) FROM sheets_buffer GROUP BY LOWER(TRIM(name))
-        )
-      `, []);
-      saveDb();
       res.json({ success: true, ...result });
     } catch (err: any) {
       console.error('Google Sheets fetch error:', err);
@@ -2958,7 +4622,7 @@ export async function createApp() {
         estimated_value: parsedValue,
       };
 
-      const assignedUserId = evaluateLeadAssignment(leadPayload, rules);
+      const assignedUserId = pickNextAssigneeEmployee();
 
       // Check or create company
       let companyId = null;
@@ -3008,6 +4672,28 @@ export async function createApp() {
         assigned_to: assignedUserId,
       });
 
+      // Notify the CEO / admin Outbox about this submission (non-blocking).
+      const inquiryRepName = assignedUserId
+        ? queryOne<{ name: string }>('SELECT name FROM users WHERE id = ?', [assignedUserId])?.name
+        : null;
+      sendAdminSubmissionNotification(
+        {
+          id: leadId,
+          name: leadPayload.name,
+          email: leadPayload.email,
+          phone: leadPayload.phone,
+          company: leadPayload.company,
+          message: leadPayload.message,
+          region: leadPayload.region,
+          priority: leadPayload.priority,
+          estimated_value: leadPayload.estimated_value,
+          status: 'New',
+          source: 'Website Form',
+        },
+        undefined,
+        inquiryRepName
+      );
+
       // Trigger CRM Automations (follow-up task & reminder)
       await runAutomationsForEvent('lead_created', {
         leadId,
@@ -3037,7 +4723,7 @@ export async function createApp() {
         `SELECT l.*, u.name as assigned_to_name 
          FROM leads l 
          LEFT JOIN users u ON l.assigned_to = u.id 
-         WHERE l.source = 'Website Form' 
+         WHERE l.source = 'Website Form' AND l.deleted_at IS NULL
          ORDER BY l.created_at DESC LIMIT 30`
       );
       res.json({ inquiries });
@@ -3049,23 +4735,128 @@ export async function createApp() {
   // ==========================================
   // REPORTS & ANALYTICS API
   // ==========================================
-  app.get('/api/reports/analytics', authenticateToken, (req: Request, res: Response) => {
+  app.get('/api/reports/analytics', authenticateToken, async (req: Request, res: Response) => {
     try {
-      const totalLeads = queryOne<{ count: number }>('SELECT COUNT(*) as count FROM leads')?.count || 0;
-      const activeDeals = queryOne<{ count: number }>("SELECT COUNT(*) as count FROM leads WHERE status NOT IN ('Closed Won', 'Closed Lost')")?.count || 0;
-      const wonDeals = queryOne<{ count: number }>("SELECT COUNT(*) as count FROM leads WHERE status = 'Closed Won'")?.count || 0;
-      const lostDeals = queryOne<{ count: number }>("SELECT COUNT(*) as count FROM leads WHERE status = 'Closed Lost'")?.count || 0;
+      if (supabasePersistenceEnabled()) await syncSupabaseLeadAssignmentsToSqlite();
+      const user = req.user!;
 
-      const totalPipelineVal = queryOne<{ total: number }>('SELECT SUM(estimated_value) as total FROM leads')?.total || 0;
-      const wonPipelineVal = queryOne<{ total: number }>("SELECT SUM(estimated_value) as total FROM leads WHERE status = 'Closed Won'")?.total || 0;
+      // ---- Optional dynamic filters (all validated, all backward compatible) ----
+      // Omitting every parameter reproduces the historical response exactly, so
+      // existing consumers keep working unchanged.
+      const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+      const from =
+        typeof req.query.from === 'string' && DATE_RE.test(req.query.from) ? req.query.from : undefined;
+      const to =
+        typeof req.query.to === 'string' && DATE_RE.test(req.query.to) ? req.query.to : undefined;
+      const rawEmployeeId = Number(req.query.employeeId);
+      const employeeId =
+        req.query.employeeId !== undefined &&
+        Number.isSafeInteger(rawEmployeeId) &&
+        rawEmployeeId > 0 &&
+        getStaffMember(rawEmployeeId)
+          ? rawEmployeeId
+          : undefined;
+      const rawClientId = Number(req.query.clientId);
+      const clientId =
+        req.query.clientId !== undefined && Number.isSafeInteger(rawClientId) && rawClientId > 0
+          ? rawClientId
+          : undefined;
+      const LEAD_STATUSES = ['New', 'Contacted', 'Demo Scheduled', 'Negotiation', 'Closed Won', 'Closed Lost'];
+      const status =
+        typeof req.query.status === 'string' && LEAD_STATUSES.includes(req.query.status)
+          ? req.query.status
+          : undefined;
+      const priority =
+        typeof req.query.priority === 'string' && ['High', 'Medium', 'Low'].includes(req.query.priority)
+          ? req.query.priority
+          : undefined;
+      const filters = { from, to, employeeId, clientId, status, priority };
+      const hasFilters = Boolean(from || to || employeeId || clientId || status || priority);
+
+      /** Extra WHERE conditions shared by every lead aggregate below. */
+      const filterSql = (alias = 'l', omit: Array<'status'> = []) => {
+        const parts: string[] = [];
+        if (from) parts.push(`date(${alias}.created_at) >= date(?)`);
+        if (to) parts.push(`date(${alias}.created_at) <= date(?)`);
+        if (employeeId) {
+          parts.push(`(${alias}.assigned_to = ? OR EXISTS (
+            SELECT 1 FROM lead_co_assignments ca WHERE ca.lead_id = ${alias}.id AND ca.user_id = ?))`);
+        }
+        if (clientId) parts.push(`${alias}.id = ?`);
+        if (status && !omit.includes('status')) parts.push(`${alias}.status = ?`);
+        if (priority) parts.push(`${alias}.priority = ?`);
+        return parts.length ? ` AND ${parts.join(' AND ')}` : '';
+      };
+      const filterParams = (omit: Array<'status'> = []) => {
+        const params: any[] = [];
+        if (from) params.push(from);
+        if (to) params.push(to);
+        if (employeeId) params.push(employeeId, employeeId);
+        if (clientId) params.push(clientId);
+        if (status && !omit.includes('status')) params.push(status);
+        if (priority) params.push(priority);
+        return params;
+      };
+
+      const leadScope = (alias = 'l') =>
+        user.role === 'admin'
+          ? `${alias}.deleted_at IS NULL${filterSql(alias)}`
+          : `${alias}.deleted_at IS NULL AND (${alias}.assigned_to = ? OR EXISTS (
+              SELECT 1 FROM lead_co_assignments ca
+              WHERE ca.lead_id = ${alias}.id AND ca.user_id = ?
+            ))${filterSql(alias)}`;
+      const leadScopeParams = [
+        ...(user.role === 'admin' ? [] : [user.id, user.id]),
+        ...filterParams(),
+      ];
+      const totalLeads = queryOne<{ count: number }>(
+        `SELECT COUNT(*) as count FROM leads l WHERE ${leadScope()}`,
+        leadScopeParams
+      )?.count || 0;
+      const activeDeals = queryOne<{ count: number }>(
+        `SELECT COUNT(*) as count FROM leads l WHERE ${leadScope()} AND l.status NOT IN ('Closed Won', 'Closed Lost')`,
+        leadScopeParams
+      )?.count || 0;
+      const wonDeals = queryOne<{ count: number }>(
+        `SELECT COUNT(*) as count FROM leads l WHERE ${leadScope()} AND l.status = 'Closed Won'`,
+        leadScopeParams
+      )?.count || 0;
+      const lostDeals = queryOne<{ count: number }>(
+        `SELECT COUNT(*) as count FROM leads l WHERE ${leadScope()} AND l.status = 'Closed Lost'`,
+        leadScopeParams
+      )?.count || 0;
+
+      const totalPipelineVal = queryOne<{ total: number }>(
+        `SELECT SUM(l.estimated_value) as total FROM leads l WHERE ${leadScope()}`,
+        leadScopeParams
+      )?.total || 0;
+      const wonPipelineVal = queryOne<{ total: number }>(
+        `SELECT SUM(l.estimated_value) as total FROM leads l WHERE ${leadScope()} AND l.status = 'Closed Won'`,
+        leadScopeParams
+      )?.total || 0;
 
       const totalClosed = wonDeals + lostDeals;
       const conversionRate = totalClosed > 0 ? Math.round((wonDeals / totalClosed) * 100) : (totalLeads > 0 ? Math.round((wonDeals / totalLeads) * 100) : 0);
 
-      // Stages breakdown
+      // Stages breakdown — honours every filter EXCEPT the status filter, so
+      // the pipeline chart keeps its full distribution as visual context while
+      // the KPI totals above narrow to the selected stage.
       const stages = ['New', 'Contacted', 'Demo Scheduled', 'Negotiation', 'Closed Won', 'Closed Lost'];
+      const stageScope = (alias = 'l') =>
+        user.role === 'admin'
+          ? `${alias}.deleted_at IS NULL${filterSql(alias, ['status'])}`
+          : `${alias}.deleted_at IS NULL AND (${alias}.assigned_to = ? OR EXISTS (
+              SELECT 1 FROM lead_co_assignments ca
+              WHERE ca.lead_id = ${alias}.id AND ca.user_id = ?
+            ))${filterSql(alias, ['status'])}`;
+      const stageScopeParams = [
+        ...(user.role === 'admin' ? [] : [user.id, user.id]),
+        ...filterParams(['status']),
+      ];
       const stageRows = queryAll<{ status: string; count: number; val: number }>(
-        'SELECT status, COUNT(*) as count, SUM(estimated_value) as val FROM leads GROUP BY status'
+        `SELECT l.status, COUNT(*) as count, SUM(l.estimated_value) as val
+         FROM leads l WHERE ${stageScope()} GROUP BY l.status`,
+        stageScopeParams
       );
       const stageMap: Record<string, { count: number; value: number }> = {};
       stageRows.forEach((r) => {
@@ -3080,7 +4871,9 @@ export async function createApp() {
 
       // Source breakdown
       const sourceRows = queryAll<{ source: string; count: number; val: number }>(
-        'SELECT source, COUNT(*) as count, SUM(estimated_value) as val FROM leads GROUP BY source'
+        `SELECT l.source, COUNT(*) as count, SUM(l.estimated_value) as val
+         FROM leads l WHERE ${leadScope()} GROUP BY l.source`,
+        leadScopeParams
       );
       const sourceBreakdown = sourceRows.map((r) => ({
         source: r.source || 'Direct Inbound',
@@ -3088,22 +4881,130 @@ export async function createApp() {
         value: Number(r.val) || 0,
       }));
 
-      // Task metrics
-      const totalTasks = queryOne<{ count: number }>('SELECT COUNT(*) as count FROM tasks')?.count || 0;
-      const completedTasks = queryOne<{ count: number }>("SELECT COUNT(*) as count FROM tasks WHERE status = 'completed'")?.count || 0;
-      const pendingTasks = queryOne<{ count: number }>("SELECT COUNT(*) as count FROM tasks WHERE status = 'pending'")?.count || 0;
+      // Task metrics — follow the employee filter when one is active.
+      const taskWhere: string[] = [];
+      const taskFilterParams: any[] = [];
+      if (user.role !== 'admin') {
+        taskWhere.push('assigned_to = ?');
+        taskFilterParams.push(user.id);
+      }
+      if (employeeId) {
+        taskWhere.push('assigned_to = ?');
+        taskFilterParams.push(employeeId);
+      }
+      if (from) {
+        taskWhere.push('date(created_at) >= date(?)');
+        taskFilterParams.push(from);
+      }
+      if (to) {
+        taskWhere.push('date(created_at) <= date(?)');
+        taskFilterParams.push(to);
+      }
+      const taskScope = taskWhere.length ? ` WHERE ${taskWhere.join(' AND ')}` : '';
+      const taskParams = taskFilterParams;
+      const totalTasks = queryOne<{ count: number }>(
+        `SELECT COUNT(*) as count FROM tasks${taskScope}`,
+        taskParams
+      )?.count || 0;
+      const completedTasks = queryOne<{ count: number }>(
+        `SELECT COUNT(*) as count FROM tasks${taskScope}${taskScope ? ' AND' : ' WHERE'} status = 'completed'`,
+        taskParams
+      )?.count || 0;
+      const pendingTasks = queryOne<{ count: number }>(
+        `SELECT COUNT(*) as count FROM tasks${taskScope}${taskScope ? ' AND' : ' WHERE'} status = 'pending'`,
+        taskParams
+      )?.count || 0;
 
-      // Rep Performance
-      const repRows = queryAll<{ id: number; name: string; total_leads: number; won_leads: number; total_value: number }>(
+      // Rep Performance (honours every active filter)
+      const repRows = user.role === 'admin' ? queryAll<{ id: number; name: string; total_leads: number; won_leads: number; total_value: number }>(
         `SELECT u.id, u.name,
                 COUNT(l.id) as total_leads,
                 SUM(CASE WHEN l.status = 'Closed Won' THEN 1 ELSE 0 END) as won_leads,
                 SUM(COALESCE(l.estimated_value, 0)) as total_value
          FROM users u
-         LEFT JOIN leads l ON l.assigned_to = u.id
-         WHERE u.role = 'employee'
-         GROUP BY u.id, u.name`
+         LEFT JOIN leads l ON l.assigned_to = u.id AND l.deleted_at IS NULL
+         WHERE u.role = 'employee'${filterSql('l')}
+         GROUP BY u.id, u.name`,
+        filterParams()
+      ) : [];
+
+      // Priority mix (honours every active filter)
+      const priorityRows = queryAll<{ priority: string; count: number; val: number }>(
+        `SELECT COALESCE(l.priority, 'Medium') as priority, COUNT(*) as count,
+                SUM(l.estimated_value) as val
+         FROM leads l WHERE ${leadScope()}
+         GROUP BY COALESCE(l.priority, 'Medium')`,
+        leadScopeParams
       );
+      const priorityBreakdown = ['High', 'Medium', 'Low'].map((p) => {
+        const row = priorityRows.find((r) => r.priority === p);
+        return {
+          priority: p,
+          count: Number(row?.count || 0),
+          value: Number(row?.val || 0),
+        };
+      });
+
+      // Client acquisition trend across the selected date window
+      // (defaults to the last 6 months when no range is chosen).
+      const parseDateOnly = (value: string) => {
+        const [y, m, d] = value.split('-').map(Number);
+        return new Date(y, (m || 1) - 1, d || 1);
+      };
+      const trendNow = new Date();
+      const startMonth = from
+        ? (() => {
+            const d = parseDateOnly(from);
+            return new Date(d.getFullYear(), d.getMonth(), 1);
+          })()
+        : new Date(trendNow.getFullYear(), trendNow.getMonth() - 5, 1);
+      const endMonth = to
+        ? (() => {
+            const d = parseDateOnly(to);
+            return new Date(d.getFullYear(), d.getMonth(), 1);
+          })()
+        : new Date(trendNow.getFullYear(), trendNow.getMonth(), 1);
+      const trendKeys: Array<{ month: string; label: string }> = [];
+      let cursor = new Date(startMonth);
+      while (cursor <= endMonth && trendKeys.length < 24) {
+        trendKeys.push({
+          month: `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}`,
+          label: cursor.toLocaleString('en-US', { month: 'short' }),
+        });
+        cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
+      }
+      const trendCounts = queryAll<{ month: string; cnt: number }>(
+        `SELECT strftime('%Y-%m', l.created_at) as month, COUNT(*) as cnt
+         FROM leads l WHERE ${leadScope()}
+         GROUP BY month`,
+        leadScopeParams
+      );
+      const clientTrend = trendKeys.map((key) => ({
+        ...key,
+        count: Number(trendCounts.find((r) => r.month === key.month)?.cnt || 0),
+      }));
+
+      // Clients created inside the active window; with no date filter this
+      // reports the last 30 days so "new clients" always means something.
+      const newClients = (from || to)
+        ? totalLeads
+        : Number(
+            queryOne(
+              `SELECT COUNT(*) as cnt FROM leads l
+               WHERE ${leadScope()} AND l.created_at >= datetime('now', '-30 days')`,
+              leadScopeParams
+            )?.cnt || 0
+          );
+
+      // Complaint report: same live complaint tables the complaint system
+      // writes to, narrowed by date / employee / client / priority filters.
+      const complaints = await getComplaintTotals({
+        from,
+        to,
+        employeeId,
+        leadId: clientId,
+        priority,
+      });
 
       res.json({
         totalLeads,
@@ -3121,6 +5022,12 @@ export async function createApp() {
           pending: pendingTasks,
         },
         repPerformance: repRows,
+        // --- Filterable reports additions ---
+        filters: { ...filters, applied: hasFilters },
+        newClients,
+        priorityBreakdown,
+        clientTrend,
+        complaints,
       });
     } catch (err) {
       console.error('Error compiling reports:', err);
@@ -3149,6 +5056,994 @@ export async function createApp() {
       console.error('Failed to clear CRM data:', err);
       res.status(500).json({ error: err.message || 'Failed to clear CRM data' });
     }
+  });
+
+  // ==========================================
+  // CLIENT FORM CONFIGURATION (fields + website checklist)
+  // ==========================================
+
+  // Public config consumed by the client intake form (no auth required)
+  app.get('/api/client-form/config', async (req: Request, res: Response) => {
+    if (supabasePersistenceEnabled()) {
+      try {
+        syncSupabaseClientFormFieldsToSqlite(await listSupabaseClientFormFields());
+        syncSupabaseWebsiteChecklistToSqlite(await listSupabaseWebsiteChecklist());
+      } catch (error) {
+        console.error('Failed to load client form configuration from Supabase:', error);
+        res.status(503).json({ error: 'Unable to load the current client form configuration.' });
+        return;
+      }
+    }
+    const fields = queryAll(
+      `SELECT * FROM client_form_fields WHERE enabled = 1 ORDER BY sort_order ASC, id ASC`
+    );
+    const checklist = queryAll(
+      `SELECT * FROM website_checklist WHERE enabled = 1 ORDER BY sort_order ASC, id ASC`
+    );
+    res.json({ fields, checklist });
+  });
+
+  // --- Admin: form fields CRUD ---
+  app.get('/api/admin/client-form/fields', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+    if (supabasePersistenceEnabled()) {
+      try {
+        syncSupabaseClientFormFieldsToSqlite(await listSupabaseClientFormFields());
+      } catch (error) {
+        console.error('Failed to load client form fields from Supabase:', error);
+        res.status(503).json({ error: 'Unable to load the current client form fields.' });
+        return;
+      }
+    }
+    const fields = queryAll(`SELECT * FROM client_form_fields ORDER BY sort_order ASC, id ASC`);
+    res.json({ fields });
+  });
+
+  app.post('/api/admin/client-form/fields', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+    const { label, type, required, placeholder, options, enabled } = req.body || {};
+    if (!label || !String(label).trim()) {
+      res.status(400).json({ error: 'Field label is required' });
+      return;
+    }
+    const fieldType = String(type || 'text');
+    if (!['text', 'select', 'textarea', 'email', 'tel', 'number'].includes(fieldType)) {
+      res.status(400).json({ error: 'Unsupported form field type' });
+      return;
+    }
+    if (supabasePersistenceEnabled()) {
+      try {
+        const fields = await listSupabaseClientFormFields();
+        syncSupabaseClientFormFieldsToSqlite(fields);
+        const maxOrder = fields.reduce((max, field) => Math.max(max, field.sort_order), 0);
+        const fieldId = await createSupabaseClientFormField({
+          label: String(label).trim(),
+          type: fieldType,
+          required: Boolean(required),
+          placeholder: placeholder != null ? String(placeholder) : null,
+          options: options != null ? String(options) : null,
+          enabled: enabled !== undefined ? Boolean(enabled) : true,
+          sort_order: maxOrder + 1,
+        });
+        syncSupabaseClientFormFieldsToSqlite(await listSupabaseClientFormFields());
+        const created = queryOne('SELECT * FROM client_form_fields WHERE id = ?', [fieldId]);
+        res.status(201).json({ success: true, field: created });
+      } catch (error) {
+        console.error('Failed to save client form field in Supabase:', error);
+        res.status(503).json({ error: 'Unable to save the client form field to the database.' });
+      }
+      return;
+    }
+    const max = queryOne<{ max_order: number }>(
+      'SELECT MAX(sort_order) as max_order FROM client_form_fields'
+    );
+    const insertRes = runQuery(
+      `INSERT INTO client_form_fields (label, type, required, placeholder, options, enabled, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        String(label).trim(),
+        fieldType,
+        required ? 1 : 0,
+        placeholder != null ? String(placeholder) : null,
+        options != null ? String(options) : null,
+        enabled !== undefined ? (enabled ? 1 : 0) : 1,
+        Number(max?.max_order || 0) + 1,
+      ]
+    );
+    const created = queryOne('SELECT * FROM client_form_fields WHERE id = ?', [insertRes.lastInsertRowid]);
+    res.status(201).json({ success: true, field: created });
+  });
+
+  app.patch('/api/admin/client-form/fields/:id', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+    const fieldId = Number(req.params.id);
+    const { label, type, required, placeholder, options, enabled } = req.body || {};
+    if (type !== undefined && !['text', 'select', 'textarea', 'email', 'tel', 'number'].includes(String(type))) {
+      res.status(400).json({ error: 'Unsupported form field type' });
+      return;
+    }
+
+    if (supabasePersistenceEnabled()) {
+      try {
+        syncSupabaseClientFormFieldsToSqlite(await listSupabaseClientFormFields());
+      } catch (error) {
+        console.error('Failed to refresh client form fields from Supabase:', error);
+        res.status(503).json({ error: 'Unable to load the current client form fields.' });
+        return;
+      }
+    }
+    const existing = queryOne('SELECT * FROM client_form_fields WHERE id = ?', [fieldId]);
+    if (!existing) {
+      res.status(404).json({ error: 'Field not found' });
+      return;
+    }
+
+    if (supabasePersistenceEnabled()) {
+      try {
+        await updateSupabaseClientFormField(fieldId, {
+          label: label !== undefined && String(label).trim() !== '' ? String(label).trim() : undefined,
+          type: type !== undefined ? String(type) : undefined,
+          required: required !== undefined ? Boolean(required) : undefined,
+          placeholder: placeholder !== undefined ? String(placeholder) : undefined,
+          options: options !== undefined ? String(options) : undefined,
+          enabled: enabled !== undefined ? Boolean(enabled) : undefined,
+        });
+        syncSupabaseClientFormFieldsToSqlite(await listSupabaseClientFormFields());
+        const updated = queryOne('SELECT * FROM client_form_fields WHERE id = ?', [fieldId]);
+        res.json({ success: true, field: updated });
+      } catch (error) {
+        console.error('Failed to update client form field in Supabase:', error);
+        res.status(503).json({ error: 'Unable to update the client form field in the database.' });
+      }
+      return;
+    }
+
+    runQuery(
+      `UPDATE client_form_fields
+       SET label = COALESCE(?, label),
+           type = COALESCE(?, type),
+           required = COALESCE(?, required),
+           placeholder = COALESCE(?, placeholder),
+           options = COALESCE(?, options),
+           enabled = COALESCE(?, enabled)
+       WHERE id = ?`,
+      [
+        label !== undefined && String(label).trim() !== '' ? String(label).trim() : null,
+        type !== undefined ? String(type) : null,
+        required !== undefined ? (required ? 1 : 0) : null,
+        placeholder !== undefined ? String(placeholder) : null,
+        options !== undefined ? String(options) : null,
+        enabled !== undefined ? (enabled ? 1 : 0) : null,
+        fieldId,
+      ]
+    );
+
+    const updated = queryOne('SELECT * FROM client_form_fields WHERE id = ?', [fieldId]);
+    res.json({ success: true, field: updated });
+  });
+
+  app.delete('/api/admin/client-form/fields/:id', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+    const fieldId = Number(req.params.id);
+    if (!Number.isInteger(fieldId) || fieldId <= 0) {
+      res.status(400).json({ error: 'Invalid field id' });
+      return;
+    }
+    if (supabasePersistenceEnabled()) {
+      try {
+        syncSupabaseClientFormFieldsToSqlite(await listSupabaseClientFormFields());
+      } catch (error) {
+        console.error('Failed to refresh client form fields before deletion:', error);
+        res.status(503).json({ error: 'Unable to load the current client form fields.' });
+        return;
+      }
+    }
+    const existing = queryOne('SELECT id FROM client_form_fields WHERE id = ?', [fieldId]);
+    if (!existing) {
+      res.status(404).json({ error: 'Field not found' });
+      return;
+    }
+    if (supabasePersistenceEnabled()) {
+      try {
+        await deleteSupabaseClientFormField(fieldId);
+        const remaining = await listSupabaseClientFormFields();
+        await reorderSupabaseClientFormFields(
+          remaining.map((field) => supabaseClientFormFieldLocalId(field.id))
+        );
+        syncSupabaseClientFormFieldsToSqlite(await listSupabaseClientFormFields());
+        const fields = queryAll(`SELECT * FROM client_form_fields ORDER BY sort_order ASC, id ASC`);
+        res.json({ success: true, message: 'Field deleted', fields });
+      } catch (error) {
+        console.error('Failed to delete client form field from Supabase:', error);
+        res.status(503).json({ error: 'Unable to delete the client form field from the database.' });
+      }
+      return;
+    }
+    // Hard delete — the row is removed permanently and persisted immediately.
+    const { changes } = runQuery('DELETE FROM client_form_fields WHERE id = ?', [fieldId]);
+    if (changes === 0) {
+      res.status(404).json({ error: 'Field not found' });
+      return;
+    }
+    // Re-number sort_order so no gaps remain after a deletion.
+    const remaining = queryAll<{ id: number }>(
+      'SELECT id FROM client_form_fields ORDER BY sort_order ASC, id ASC'
+    );
+    remaining.forEach((row, index) => {
+      runQuery('UPDATE client_form_fields SET sort_order = ? WHERE id = ?', [index + 1, row.id]);
+    });
+    const fields = queryAll(`SELECT * FROM client_form_fields ORDER BY sort_order ASC, id ASC`);
+    res.json({ success: true, message: 'Field deleted', fields });
+  });
+
+  app.put('/api/admin/client-form/fields/reorder', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+    const { ids } = req.body || {};
+    if (!Array.isArray(ids)) {
+      res.status(400).json({ error: 'ids array is required' });
+      return;
+    }
+    if (supabasePersistenceEnabled()) {
+      try {
+        await reorderSupabaseClientFormFields(ids.map(Number));
+        syncSupabaseClientFormFieldsToSqlite(await listSupabaseClientFormFields());
+        const fields = queryAll(`SELECT * FROM client_form_fields ORDER BY sort_order ASC, id ASC`);
+        res.json({ success: true, fields });
+      } catch (error) {
+        console.error('Failed to reorder client form fields in Supabase:', error);
+        res.status(503).json({ error: 'Unable to reorder the client form fields in the database.' });
+      }
+      return;
+    }
+    ids.forEach((id, index) => {
+      runQuery('UPDATE client_form_fields SET sort_order = ? WHERE id = ?', [index + 1, Number(id)]);
+    });
+    const fields = queryAll(`SELECT * FROM client_form_fields ORDER BY sort_order ASC, id ASC`);
+    res.json({ success: true, fields });
+  });
+
+  // --- Admin: website type checklist CRUD ---
+  app.get('/api/admin/client-form/checklist', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+    if (supabasePersistenceEnabled()) {
+      try {
+        syncSupabaseWebsiteChecklistToSqlite(await listSupabaseWebsiteChecklist());
+        await refreshWebsiteTypeAssignmentsFromSupabase();
+      } catch (error) {
+        console.error('Failed to refresh checklist and routing from Supabase:', error);
+        res.status(503).json({ error: 'Unable to load the current website checklist and routing.' });
+        return;
+      }
+    }
+    ensureAdminWebsiteTypeAssignments();
+    const checklist = queryAll(`SELECT * FROM website_checklist ORDER BY sort_order ASC, id ASC`);
+    // Which active staff (admins + employees) each website type routes to.
+    // Returned alongside the list so the admin can assign types while creating
+    // them — one round-trip instead of two pages.
+    const rows = queryAll<{ checklist_id: number; user_id: number }>(
+      `SELECT wa.checklist_id, wa.user_id
+       FROM website_type_assignments wa
+       JOIN users u ON u.id = wa.user_id
+       WHERE u.role IN ('admin','employee')`
+    );
+    const assignedByType: Record<number, number[]> = {};
+    for (const row of rows) {
+      (assignedByType[row.checklist_id] ||= []).push(row.user_id);
+    }
+    const activeEmployees = queryAll<{ id: number; name: string; email: string; role: string }>(
+      `SELECT id, name, email, role FROM users WHERE role IN ('admin','employee') ORDER BY role ASC, name ASC`
+    );
+    const admins = activeEmployees.filter((e) => e.role === 'admin').map((e) => e.id);
+    res.json({ checklist, assignedByType, activeEmployees, admins });
+  });
+
+  app.post('/api/admin/client-form/checklist', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+    const { label, enabled } = req.body || {};
+    if (!label || !String(label).trim()) {
+      res.status(400).json({ error: 'Checklist label is required' });
+      return;
+    }
+    if (supabasePersistenceEnabled()) {
+      try {
+        syncSupabaseWebsiteChecklistToSqlite(await listSupabaseWebsiteChecklist());
+      } catch (error) {
+        console.error('Failed to refresh website checklist before creation:', error);
+        res.status(503).json({ error: 'Unable to load the current website checklist.' });
+        return;
+      }
+    }
+    const max = queryOne<{ max_order: number }>(
+      'SELECT MAX(sort_order) as max_order FROM website_checklist'
+    );
+    const sortOrder = Number(max?.max_order || 0) + 1;
+    const normalizedLabel = String(label).trim();
+    const enabledValue = enabled !== undefined ? Boolean(enabled) : true;
+    let itemId: number;
+    if (supabasePersistenceEnabled()) {
+      try {
+        itemId = await createSupabaseWebsiteChecklist({
+          label: normalizedLabel,
+          enabled: enabledValue,
+          sort_order: sortOrder,
+        });
+      } catch (error) {
+        console.error('Failed to create website type in Supabase:', error);
+        res.status(503).json({ error: 'Unable to save the website type to the database.' });
+        return;
+      }
+    } else {
+      itemId = runQuery(
+        `INSERT INTO website_checklist (label, enabled, sort_order) VALUES (?, ?, ?)`,
+        [normalizedLabel, enabledValue ? 1 : 0, sortOrder]
+      ).lastInsertRowid;
+    }
+    runQuery(
+      `INSERT INTO website_checklist (id, label, enabled, sort_order) VALUES (?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET label = excluded.label, enabled = excluded.enabled, sort_order = excluded.sort_order`,
+      [itemId, normalizedLabel, enabledValue ? 1 : 0, sortOrder]
+    );
+    const created = queryOne('SELECT * FROM website_checklist WHERE id = ?', [itemId]);
+    // Keep the admin as a required recipient; any selected employees are added
+    // alongside the admin by the routing invariant.
+    const requested: unknown = (req.body || {}).employee_ids;
+    const employeeIds = Array.isArray(requested)
+      ? requested.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0)
+      : [];
+    if (employeeIds.length > 0) {
+      const validEmployeeIds = new Set(
+        queryAll<{ id: number }>(`SELECT id FROM users WHERE role = 'employee'`).map((r) => r.id)
+      );
+      for (const userId of employeeIds) {
+        if (!validEmployeeIds.has(userId)) continue;
+        runQuery(
+          `INSERT OR IGNORE INTO website_type_assignments (checklist_id, user_id) VALUES (?, ?)`,
+          [itemId, userId]
+        );
+      }
+    }
+    ensureAdminWebsiteTypeAssignments();
+    const assignedEmployeeIds = queryAll<{ user_id: number }>(
+      'SELECT user_id FROM website_type_assignments WHERE checklist_id = ?',
+      [itemId]
+    ).map((r) => r.user_id);
+    if (supabasePersistenceEnabled()) {
+      try {
+        const checklist = await listSupabaseWebsiteChecklist();
+        await syncWebsiteTypeAssignmentsToSupabase(
+          [{ checklist_id: itemId, user_ids: assignedEmployeeIds }],
+          checklist
+        );
+      } catch (error) {
+        console.error('Failed to save website type routing in Supabase:', error);
+        res.status(503).json({ error: 'Website type was created, but its routing could not be saved.' });
+        return;
+      }
+    }
+    res.status(201).json({ success: true, item: created, employee_ids: assignedEmployeeIds });
+  });
+
+  app.patch('/api/admin/client-form/checklist/:id', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+    const itemId = Number(req.params.id);
+    const { label, enabled } = req.body || {};
+
+    if (supabasePersistenceEnabled()) {
+      try {
+        syncSupabaseWebsiteChecklistToSqlite(await listSupabaseWebsiteChecklist());
+      } catch (error) {
+        console.error('Failed to refresh website checklist before update:', error);
+        res.status(503).json({ error: 'Unable to load the current website checklist.' });
+        return;
+      }
+    }
+    const existing = queryOne('SELECT * FROM website_checklist WHERE id = ?', [itemId]);
+    if (!existing) {
+      res.status(404).json({ error: 'Checklist item not found' });
+      return;
+    }
+
+    const updatedLabel =
+      label !== undefined && String(label).trim() !== '' ? String(label).trim() : undefined;
+    const updatedEnabled = enabled !== undefined ? Boolean(enabled) : undefined;
+    if (supabasePersistenceEnabled()) {
+      try {
+        await updateSupabaseWebsiteChecklist({
+          id: itemId,
+          label: updatedLabel,
+          enabled: updatedEnabled,
+        });
+      } catch (error) {
+        console.error('Failed to update website type in Supabase:', error);
+        res.status(503).json({ error: 'Unable to update the website type in the database.' });
+        return;
+      }
+    }
+    runQuery(
+      `UPDATE website_checklist
+       SET label = COALESCE(?, label),
+           enabled = COALESCE(?, enabled)
+       WHERE id = ?`,
+      [
+        updatedLabel ?? null,
+        updatedEnabled !== undefined ? (updatedEnabled ? 1 : 0) : null,
+        itemId,
+      ]
+    );
+
+    const updated = queryOne('SELECT * FROM website_checklist WHERE id = ?', [itemId]);
+    res.json({ success: true, item: updated });
+  });
+
+  app.delete('/api/admin/client-form/checklist/:id', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+    const itemId = Number(req.params.id);
+    if (!Number.isInteger(itemId) || itemId <= 0) {
+      res.status(400).json({ error: 'Invalid checklist item id' });
+      return;
+    }
+    if (supabasePersistenceEnabled()) {
+      try {
+        syncSupabaseWebsiteChecklistToSqlite(await listSupabaseWebsiteChecklist());
+      } catch (error) {
+        console.error('Failed to refresh website checklist before deletion:', error);
+        res.status(503).json({ error: 'Unable to load the current website checklist.' });
+        return;
+      }
+    }
+    const existing = queryOne('SELECT id FROM website_checklist WHERE id = ?', [itemId]);
+    if (!existing) {
+      res.status(404).json({ error: 'Checklist item not found' });
+      return;
+    }
+    if (supabasePersistenceEnabled()) {
+      try {
+        await deleteSupabaseWebsiteChecklist(itemId);
+      } catch (error) {
+        console.error('Failed to delete website type from Supabase:', error);
+        res.status(503).json({ error: 'Unable to delete the website type from the database.' });
+        return;
+      }
+    }
+    // Hard delete — the row is removed permanently and persisted immediately.
+    const { changes } = runQuery('DELETE FROM website_checklist WHERE id = ?', [itemId]);
+    if (changes === 0) {
+      res.status(404).json({ error: 'Checklist item not found' });
+      return;
+    }
+
+    // Remove every rule/snapshot that referenced this website type so nothing
+    // points at a type that no longer exists.
+    runQuery('DELETE FROM website_type_assignments WHERE checklist_id = ?', [itemId]);
+    runQuery('DELETE FROM lead_requirements WHERE checklist_id = ?', [itemId]);
+    // Re-number sort_order so no gaps remain after a deletion.
+    const remaining = queryAll<{ id: number }>(
+      'SELECT id FROM website_checklist ORDER BY sort_order ASC, id ASC'
+    );
+    remaining.forEach((row, index) => {
+      runQuery('UPDATE website_checklist SET sort_order = ? WHERE id = ?', [index + 1, row.id]);
+    });
+    const checklist = queryAll(`SELECT * FROM website_checklist ORDER BY sort_order ASC, id ASC`);
+    res.json({ success: true, message: 'Checklist item deleted', checklist });
+  });
+
+  app.put('/api/admin/client-form/checklist/reorder', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+    const { ids } = req.body || {};
+    if (!Array.isArray(ids)) {
+      res.status(400).json({ error: 'ids array is required' });
+      return;
+    }
+    if (supabasePersistenceEnabled()) {
+      try {
+        syncSupabaseWebsiteChecklistToSqlite(await listSupabaseWebsiteChecklist());
+      } catch (error) {
+        console.error('Failed to refresh website checklist before reordering:', error);
+        res.status(503).json({ error: 'Unable to load the current website checklist.' });
+        return;
+      }
+    }
+    const normalizedIds = ids.map(Number);
+    if (supabasePersistenceEnabled()) {
+      try {
+        await reorderSupabaseWebsiteChecklist(normalizedIds);
+      } catch (error) {
+        console.error('Failed to reorder website types in Supabase:', error);
+        res.status(503).json({ error: 'Unable to reorder website types in the database.' });
+        return;
+      }
+    }
+    normalizedIds.forEach((id, index) => {
+      runQuery('UPDATE website_checklist SET sort_order = ? WHERE id = ?', [index + 1, id]);
+    });
+    const checklist = queryAll(`SELECT * FROM website_checklist ORDER BY sort_order ASC, id ASC`);
+    res.json({ success: true, checklist });
+  });
+
+  // ==========================================
+  // WEBSITE TYPE → EMPLOYEE ROUTING (Admin Only)
+  // ==========================================
+  // The admin decides which employee builds which kind of website. The type
+  // list is read live from `website_checklist`, so a website type added on the
+  // Client Form Settings page instantly appears here ready to be routed, and
+  // a removed one drops out along with its rules.
+  function ensureAdminWebsiteTypeAssignments(): void {
+    const admin = queryOne<{ id: number }>(
+      "SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1"
+    );
+    if (!admin) return;
+
+    const types = queryAll<{ id: number }>('SELECT id FROM website_checklist');
+    for (const type of types) {
+      const hasAdmin = queryOne(
+        `SELECT 1 FROM website_type_assignments a
+         JOIN users u ON u.id = a.user_id
+         WHERE a.checklist_id = ? AND u.role = 'admin'
+         LIMIT 1`,
+        [type.id]
+      );
+      if (!hasAdmin) {
+        runQuery(
+          'INSERT OR IGNORE INTO website_type_assignments (checklist_id, user_id) VALUES (?, ?)',
+          [type.id, admin.id]
+        );
+      }
+    }
+  }
+
+  function buildWebsiteTypeAssignments() {
+    ensureAdminWebsiteTypeAssignments();
+    const types = queryAll<{ id: number; label: string; enabled: number; sort_order: number }>(
+      'SELECT id, label, enabled, sort_order FROM website_checklist ORDER BY sort_order ASC, id ASC'
+    );
+    const rows = queryAll<{ checklist_id: number; user_id: number }>(
+      'SELECT checklist_id, user_id FROM website_type_assignments'
+    );
+    const byType = new Map<number, number[]>();
+    for (const row of rows) {
+      const list = byType.get(row.checklist_id) || [];
+      list.push(row.user_id);
+      byType.set(row.checklist_id, list);
+    }
+
+    const employees = queryAll<{ id: number; name: string; email: string; role: string }>(
+      `SELECT id, name, email, role FROM users WHERE role IN ('admin','employee') ORDER BY role ASC, name ASC`
+    );
+
+    // Admin ids: routing rules must always keep at least one admin available
+    // to receive projects, so the frontend can lock them in.
+    const admins = employees.filter((e) => e.role === 'admin').map((e) => e.id);
+
+    return {
+      types: types.map((t) => ({
+        id: t.id,
+        label: t.label,
+        enabled: t.enabled,
+        sort_order: t.sort_order,
+        employee_ids: (byType.get(t.id) || []).sort((a, b) => a - b),
+      })),
+      employees,
+      admins,
+    };
+  }
+
+  async function refreshWebsiteTypeAssignmentsFromSupabase(): Promise<void> {
+    const staff = await listSupabaseStaff();
+    syncSupabaseStaffToSqlite(staff);
+    const remoteChecklist = await listSupabaseWebsiteChecklist();
+    syncSupabaseWebsiteChecklistToSqlite(remoteChecklist);
+    const checklist = queryAll<{ id: number; label: string; enabled: number; sort_order: number }>(
+      'SELECT id, label, enabled, sort_order FROM website_checklist'
+    );
+    await ensureSupabaseAdminWebsiteTypeAssignments(checklist);
+    const rows = await listSupabaseWebsiteTypeAssignments();
+    const assignedByType = new Map<number, number[]>();
+    for (const row of rows) {
+      const employee = queryOne<{ id: number }>(
+        `SELECT id FROM users
+         WHERE lower(email) = lower(?) AND role IN ('admin', 'employee')`,
+        [row.email]
+      );
+      if (!employee) continue;
+      const ids = assignedByType.get(row.checklist_id) || [];
+      ids.push(employee.id);
+      assignedByType.set(row.checklist_id, ids);
+    }
+    for (const type of checklist) {
+      runQuery('DELETE FROM website_type_assignments WHERE checklist_id = ?', [type.id]);
+      for (const userId of assignedByType.get(type.id) || []) {
+        runQuery(
+          `INSERT OR IGNORE INTO website_type_assignments (checklist_id, user_id) VALUES (?, ?)`,
+          [type.id, userId]
+        );
+      }
+    }
+  }
+
+  app.get('/api/admin/website-type-assignments', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+    try {
+      if (!supabasePersistenceEnabled()) {
+        res.status(503).json({ error: 'Supabase routing rules are not configured.' });
+        return;
+      }
+      await refreshWebsiteTypeAssignmentsFromSupabase();
+      res.json(buildWebsiteTypeAssignments());
+    } catch (error) {
+      console.error('Failed to load website routing from Supabase:', error);
+      res.status(503).json({ error: 'Unable to load current website routing rules.' });
+    }
+  });
+
+  // Bulk save: replaces the employee list of every type included in the
+  // payload. Types omitted from the payload keep their existing rules, so the
+  // client never races with an admin editing a different row.
+  app.put('/api/admin/website-type-assignments', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+    const { assignments } = req.body || {};
+    if (!Array.isArray(assignments)) {
+      res.status(400).json({ error: 'assignments array is required' });
+      return;
+    }
+    try {
+      if (!supabasePersistenceEnabled()) {
+        res.status(503).json({ error: 'Supabase persistence is not configured.' });
+        return;
+      }
+      syncSupabaseWebsiteChecklistToSqlite(await listSupabaseWebsiteChecklist());
+    } catch (error) {
+      console.error('Failed to refresh website types before saving routing:', error);
+      res.status(503).json({ error: 'Unable to load the current website types.' });
+      return;
+    }
+
+    // Validate the whole payload up-front so a bad entry never leaves the
+    // matrix half-written.
+    const validTypeIds = new Set(
+      queryAll<{ id: number }>('SELECT id FROM website_checklist').map((r) => r.id)
+    );
+    const validEmployeeIds = new Set(
+      queryAll<{ id: number }>(`SELECT id FROM users WHERE role IN ('admin','employee')`).map((r) => r.id)
+    );
+    const adminIds = new Set(
+      queryAll<{ id: number }>("SELECT id FROM users WHERE role = 'admin'").map((r) => r.id)
+    );
+    const fallbackAdminId = queryOne<{ id: number }>(
+      "SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1"
+    )?.id;
+    if (fallbackAdminId === undefined) {
+      res.status(409).json({ error: 'At least one admin account is required for routing' });
+      return;
+    }
+
+    for (const entry of assignments as Array<{ checklist_id?: unknown; user_ids?: unknown }>) {
+      const checklistId = Number(entry?.checklist_id);
+      if (!Number.isInteger(checklistId) || !validTypeIds.has(checklistId)) {
+        res.status(400).json({ error: `Unknown website type: ${String(entry?.checklist_id)}` });
+        return;
+      }
+      if (!Array.isArray(entry?.user_ids)) {
+        res.status(400).json({ error: 'Each assignment must include a user_ids array' });
+        return;
+      }
+      for (const uid of entry.user_ids as unknown[]) {
+        const userId = Number(uid);
+        if (!Number.isInteger(userId) || !validEmployeeIds.has(userId)) {
+          res.status(400).json({ error: `User #${String(uid)} is not active staff` });
+          return;
+        }
+      }
+    }
+
+    const normalizedAssignments = (assignments as Array<{ checklist_id: number; user_ids: unknown[] }>).map(
+      (entry) => {
+        const checklistId = Number(entry.checklist_id);
+        const userIds = [...new Set(entry.user_ids.map(Number))]
+          .filter((id) => validEmployeeIds.has(id))
+          .sort((a, b) => a - b);
+        if (!userIds.some((id) => adminIds.has(id))) userIds.push(fallbackAdminId);
+        return { checklist_id: checklistId, user_ids: userIds.sort((a, b) => a - b) };
+      }
+    );
+    try {
+      if (!supabasePersistenceEnabled()) {
+        res.status(503).json({ error: 'Supabase persistence is not configured.' });
+        return;
+      }
+      const checklist = queryAll<{ id: number; label: string; enabled: number; sort_order: number }>(
+        'SELECT id, label, enabled, sort_order FROM website_checklist'
+      );
+      await syncWebsiteTypeAssignmentsToSupabase(normalizedAssignments, checklist);
+    } catch (error) {
+      console.error('Failed to save website routing to Supabase:', error);
+      res.status(503).json({ error: 'Unable to save website routing to the database.' });
+      return;
+    }
+
+    // Diff-write: only touch the types whose employee list actually changed.
+    // Unchanged rows keep their row-ids (stable history) and a no-op save is
+    // a single SELECT instead of DELETE+INSERT churn for every type.
+    const currentByType = new Map<number, number[]>();
+    for (const row of queryAll<{ checklist_id: number; user_id: number }>(
+      'SELECT checklist_id, user_id FROM website_type_assignments'
+    )) {
+      const list = currentByType.get(row.checklist_id) || [];
+      list.push(row.user_id);
+      currentByType.set(row.checklist_id, list);
+    }
+
+    for (const entry of normalizedAssignments) {
+      const checklistId = Number(entry.checklist_id);
+      const userIds = entry.user_ids;
+      const current = [...(currentByType.get(checklistId) || [])].sort((a, b) => a - b);
+      const unchanged =
+        current.length === userIds.length && current.every((id, i) => id === userIds[i]);
+      if (unchanged) continue;
+
+      runQuery('DELETE FROM website_type_assignments WHERE checklist_id = ?', [checklistId]);
+      for (const userId of userIds) {
+        runQuery(
+          `INSERT OR IGNORE INTO website_type_assignments (checklist_id, user_id) VALUES (?, ?)`,
+          [checklistId, userId]
+        );
+      }
+    }
+
+    res.json({ success: true, ...buildWebsiteTypeAssignments() });
+  });
+
+  // ==========================================
+  // SCHEDULING & MEETING MANAGEMENT API
+  // ==========================================
+  // These routes are a thin transport layer: they resolve the actor from the JWT
+  // and delegate to the scheduling service actions, which own every permission
+  // check. The chatbot uses the exact same actions, so AI and UI cannot diverge.
+
+  /** Wraps a scheduling action so its error status/message reaches the client. */
+  function handleScheduling(res: Response, fn: () => object): void {
+    try {
+      res.json({ success: true, ...fn() });
+    } catch (err: any) {
+      const status = err instanceof SchedulingError ? err.status : 500;
+      if (status === 500) console.error('Scheduling API error:', err);
+      res.status(status).json({ error: err.message || 'Scheduling request failed' });
+    }
+  }
+
+  /** Reads an optional ISO date (YYYY-MM-DD) from the query string. */
+  function queryDate(value: unknown): string | undefined {
+    const raw = typeof value === 'string' ? value.trim() : '';
+    if (!raw) return undefined;
+    return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : undefined;
+  }
+
+  // Picker data for the scheduling UI (clients + assignable employees).
+  app.get('/api/scheduling/options', authenticateToken, (req: Request, res: Response) => {
+    const user = req.user!;
+    handleScheduling(res, () => ({
+      clients: list_schedulable_clients(user),
+      employees: list_assignable_users(),
+      today: todayLocalIso(),
+    }));
+  });
+
+  /**
+   * Calendar feed for a date range.
+   * Employees always receive only their own assignments; admins may filter to a
+   * single employee with ?employeeId=.
+   */
+  app.get('/api/scheduling/meetings', authenticateToken, (req: Request, res: Response) => {
+    const user = req.user!;
+    const { from, to, employeeId, leadId, status } = req.query;
+
+    handleScheduling(res, () => ({
+      meetings: get_my_meetings(user, {
+        from: queryDate(from),
+        to: queryDate(to),
+        employeeId: employeeId ? Number(employeeId) : undefined,
+        leadId: leadId ? Number(leadId) : undefined,
+        status: typeof status === 'string' ? status : undefined,
+      }),
+    }));
+  });
+
+  // Convenience: today's and tomorrow's agenda for the signed-in user.
+  app.get('/api/scheduling/today', authenticateToken, (req: Request, res: Response) => {
+    const user = req.user!;
+    const today = todayLocalIso();
+    const tomorrow = shiftIsoDate(today, 1);
+    handleScheduling(res, () => ({
+      date: today,
+      meetings: get_my_meetings(user, { from: today, to: today }),
+      tomorrow: get_my_meetings(user, { from: tomorrow, to: tomorrow }),
+    }));
+  });
+
+  // A single employee's schedule (admin may view anyone's; employees their own).
+  app.get('/api/scheduling/employees/:userId', authenticateToken, (req: Request, res: Response) => {
+    const user = req.user!;
+    const targetId = Number(req.params.userId);
+    const { from, to } = req.query;
+
+    handleScheduling(res, () =>
+      get_employee_schedule(user, targetId, { from: queryDate(from), to: queryDate(to) })
+    );
+  });
+
+  // Meeting history for one client/lead.
+  app.get('/api/scheduling/clients/:leadId', authenticateToken, (req: Request, res: Response) => {
+    const user = req.user!;
+    handleScheduling(res, () => ({
+      meetings: get_client_meetings(user, Number(req.params.leadId)),
+    }));
+  });
+
+  // Reminder centre: pending + delivered reminders for the caller.
+  app.get('/api/scheduling/reminders', authenticateToken, (req: Request, res: Response) => {
+    const user = req.user!;
+    const employeeId = req.query.employeeId ? Number(req.query.employeeId) : undefined;
+    handleScheduling(res, () => ({ reminders: list_reminders(user, { employeeId }) }));
+  });
+
+  // Create a meeting (admin only - enforced in the service).
+  app.post('/api/scheduling/meetings', authenticateToken, (req: Request, res: Response) => {
+    const user = req.user!;
+    const {
+      leadId, title, purpose, notes, location,
+      meetingDate, startTime, endTime, employeeIds, reminderOffsetMinutes,
+      reminderOffsetsMinutes,
+    } = req.body ?? {};
+
+    handleScheduling(res, () => ({
+      meeting: create_meeting(user, {
+        leadId: leadId ? Number(leadId) : null,
+        title,
+        purpose,
+        notes,
+        location,
+        meetingDate,
+        startTime,
+        endTime,
+        employeeIds: Array.isArray(employeeIds) ? employeeIds.map(Number) : [],
+        reminderOffsetMinutes,
+        reminderOffsetsMinutes: Array.isArray(reminderOffsetsMinutes)
+          ? reminderOffsetsMinutes.map(Number)
+          : undefined,
+      }),
+    }));
+  });
+
+  // Edit / reschedule a meeting (admin only).
+  app.patch('/api/scheduling/meetings/:id', authenticateToken, (req: Request, res: Response) => {
+    const user = req.user!;
+    const meetingId = Number(req.params.id);
+    const {
+      leadId, title, purpose, notes, location,
+      meetingDate, startTime, endTime, status, employeeIds, reminderOffsetMinutes,
+      reminderOffsetsMinutes,
+    } = req.body ?? {};
+
+    handleScheduling(res, () => ({
+      meeting: update_meeting(user, meetingId, {
+        leadId: leadId === undefined ? undefined : leadId ? Number(leadId) : null,
+        title,
+        purpose,
+        notes,
+        location,
+        meetingDate,
+        startTime,
+        endTime,
+        status,
+        employeeIds: Array.isArray(employeeIds) ? employeeIds.map(Number) : undefined,
+        reminderOffsetMinutes,
+        reminderOffsetsMinutes: Array.isArray(reminderOffsetsMinutes)
+          ? reminderOffsetsMinutes.map(Number)
+          : undefined,
+      }),
+    }));
+  });
+
+  // Cancel a meeting (admin only).
+  app.post('/api/scheduling/meetings/:id/cancel', authenticateToken, (req: Request, res: Response) => {
+    const user = req.user!;
+    handleScheduling(res, () => ({
+      meeting: cancel_meeting(user, Number(req.params.id), req.body?.reason ?? null),
+    }));
+  });
+
+  // Change the employees assigned to a meeting (admin only).
+  app.post('/api/scheduling/meetings/:id/assign', authenticateToken, (req: Request, res: Response) => {
+    const user = req.user!;
+    const { employeeIds, add, remove } = req.body ?? {};
+    handleScheduling(res, () => ({
+      meeting: assign_employee(user, Number(req.params.id), {
+        employeeIds: Array.isArray(employeeIds) ? employeeIds.map(Number) : undefined,
+        add: Array.isArray(add) ? add.map(Number) : undefined,
+        remove: Array.isArray(remove) ? remove.map(Number) : undefined,
+      }),
+    }));
+  });
+
+  // Send a meeting reminder to its assigned employees immediately.
+  app.post('/api/scheduling/meetings/:id/remind', authenticateToken, (req: Request, res: Response) => {
+    const user = req.user!;
+    const force = req.body?.force !== false;
+    handleScheduling(res, () => send_meeting_reminder(user, Number(req.params.id), { force }));
+  });
+
+  // Manually trigger the reminder sweep (admin) - useful for demos and testing.
+  app.post('/api/scheduling/reminders/run', authenticateToken, requireAdmin, (req: Request, res: Response) => {
+    handleScheduling(res, () => processDueReminders());
+  });
+
+  // ==========================================
+  // CRM CHATBOT - SCHEDULING CONVERSATION
+  // ==========================================
+  // The chatbot identifies the caller from the JWT and may only act through the
+  // scheduling service actions, so it can never bypass a permission check.
+  app.post('/api/chatbot/scheduling', authenticateToken, async (req: Request, res: Response) => {
+    const user = req.user!;
+    const message = typeof req.body?.message === 'string' ? req.body.message : '';
+
+    if (!message.trim()) {
+      res.status(400).json({ error: 'Message is required' });
+      return;
+    }
+
+    try {
+      const result = await handleSchedulingMessage(user, message);
+
+      // Gemini only rewrites the wording; the facts always come from the service.
+      const reply =
+        req.body?.polish === false ? result.reply : await polishReply(result.reply, message);
+
+      res.json({ success: true, ...result, reply });
+    } catch (err: any) {
+      console.error('Chatbot scheduling error:', err);
+      res.status(500).json({ error: 'Failed to process the chatbot request' });
+    }
+  });
+
+  // Suggested prompts for the chatbot UI, tailored to the caller's role.
+  app.get('/api/chatbot/suggestions', authenticateToken, (req: Request, res: Response) => {
+    res.json({ suggestions: suggestedQuestions(req.user!) });
+  });
+
+  // ==========================================
+  // CRM INSIGHTS API (role-scoped aggregates)
+  // ==========================================
+  // Same service the chatbot uses, exposed for dashboard widgets. Employees only
+  // ever receive aggregates over their own book.
+
+  /** Headline numbers: clients, revenue, pipeline, win rate, meetings, tasks. */
+  app.get('/api/crm/insights/overview', authenticateToken, (req: Request, res: Response) => {
+    const user = req.user!;
+    handleScheduling(res, () => ({ overview: get_crm_overview(user) }));
+  });
+
+  /** Client counts and value grouped by deal status. */
+  app.get('/api/crm/insights/status', authenticateToken, (req: Request, res: Response) => {
+    const user = req.user!;
+    handleScheduling(res, () => ({ statuses: get_status_breakdown(user) }));
+  });
+
+  /** Performance split by region. */
+  app.get('/api/crm/insights/regions', authenticateToken, (req: Request, res: Response) => {
+    const user = req.user!;
+    handleScheduling(res, () => ({ regions: get_region_breakdown(user) }));
+  });
+
+  /** Per-employee leaderboard (the service rejects non-admins). */
+  app.get('/api/crm/insights/team', authenticateToken, (req: Request, res: Response) => {
+    const user = req.user!;
+    handleScheduling(res, () => ({ team: get_employee_performance(user) }));
+  });
+
+  /** Clients in scope, optionally filtered by status or search term. */
+  app.get('/api/crm/insights/clients', authenticateToken, (req: Request, res: Response) => {
+    const user = req.user!;
+    const { status, search, limit } = req.query;
+    handleScheduling(res, () => ({
+      clients: list_clients(user, {
+        status: typeof status === 'string' ? status : undefined,
+        search: typeof search === 'string' ? search : undefined,
+        limit: limit ? Number(limit) : undefined,
+      }),
+    }));
+  });
+
+  /** One client's profile with their meetings and tasks. */
+  app.get('/api/crm/insights/clients/:leadId', authenticateToken, (req: Request, res: Response) => {
+    const user = req.user!;
+    handleScheduling(res, () => get_client_profile(user, Number(req.params.leadId)));
   });
 
   // ==========================================
@@ -3187,14 +6082,38 @@ if (!process.env.VERCEL) {
           if (config?.auto_sync && config?.sheet_url) {
             console.log('[Auto-Sync] Fetching new rows from Google Sheet...');
             const result = await fetchFromGoogleSheet();
-            if (result.newRowsImported > 0) {
-              console.log(`[Auto-Sync] Imported ${result.newRowsImported} new row(s), skipped ${result.duplicatesSkipped} duplicate(s).`);
+            if (result.newRowsImported > 0 || result.rowsUpdated > 0 || result.rowsRemoved > 0) {
+              console.log(
+                `[Auto-Sync] ${result.newRowsImported} new, ${result.rowsUpdated} updated, ${result.rowsRemoved} removed (deleted in sheet), ${result.duplicatesSkipped} duplicate(s) skipped.`
+              );
             }
           }
         } catch (err) {
           console.error('[Auto-Sync] Error fetching from Google Sheet:', err);
         }
       }, 60 * 1000);
+
+      // Meeting reminder scheduler.
+      // Reminders are pre-computed as (meeting start - 60 min) when a meeting is
+      // created, rescheduled or reassigned. This sweep fires the ones whose
+      // deadline has passed and delivers them to the assigned employees.
+      const runReminderSweep = () => {
+        try {
+          const { sent, meetingIds } = processDueReminders();
+          if (sent > 0) {
+            console.log(
+              `[Meeting Reminders] Delivered ${sent} reminder(s) for meeting(s): ${meetingIds.join(', ')}`
+            );
+          }
+        } catch (err) {
+          console.error('[Meeting Reminders] Sweep failed:', err);
+        }
+      };
+
+      // Fire once shortly after boot so reminders missed while the process was
+      // down are delivered, then every 30 seconds for the 1-hour-before alerts.
+      setTimeout(runReminderSweep, 10_000);
+      setInterval(runReminderSweep, 30 * 1000);
     });
   }).catch((err) => {
     console.error('Server startup failed:', err);
