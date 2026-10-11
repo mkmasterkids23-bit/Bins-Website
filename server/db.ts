@@ -45,6 +45,7 @@ export function saveDb(): void {
     fs.writeFileSync(DB_PATH, buffer);
   } catch (err) {
     console.error('Failed to persist database:', err);
+    throw err;
   }
 }
 
@@ -86,7 +87,50 @@ export function runQuery(sql: string, params: any[] = []): { lastInsertRowid: nu
   return { lastInsertRowid, changes };
 }
 
+function tableExists(db: Database, name: string): boolean {
+  try {
+    const res = db.exec(`SELECT name FROM sqlite_master WHERE type='table' AND name='${name}';`);
+    return Boolean(res[0]?.values?.length);
+  } catch {
+    return false;
+  }
+}
+
+function columnExists(db: Database, table: string, column: string): boolean {
+  try {
+    const res = db.exec(`SELECT name FROM pragma_table_info('${table}');`);
+    return Boolean(res[0]?.values?.some((row) => row[0] === column));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True when the `users` table's role CHECK already accepts the given role.
+ * Used to decide whether the client-portal migration still has to run.
+ */
+function userRoleSupports(db: Database, role: string): boolean {
+  try {
+    const sql = db.exec(
+      "SELECT sql FROM sqlite_master WHERE type='table' AND name='users';"
+    );
+    const ddl = String(sql[0]?.values[0]?.[0] || '');
+    return ddl.includes(`'${role}'`);
+  } catch {
+    // If we cannot read the DDL, assume the migration is needed and let the
+    // guarded rebuild either succeed or fail harmlessly.
+    return false;
+  }
+}
+
 function initSchemaAndSeed(db: Database) {
+  // Detect pre-existing tables BEFORE running CREATE TABLE IF NOT EXISTS.
+  // We only seed defaults when a table is created for the very first time.
+  // If the admin later deletes every row, we must NOT re-seed on restart —
+  // deletions have to be permanent.
+  const hadClientFormFields = tableExists(db, 'client_form_fields');
+  const hadWebsiteChecklist = tableExists(db, 'website_checklist');
+
   // Create tables according to schema.md
   db.run(`
     CREATE TABLE IF NOT EXISTS users (
@@ -134,6 +178,108 @@ function initSchemaAndSeed(db: Database) {
       FOREIGN KEY (user_id) REFERENCES users(id),
       FOREIGN KEY (lead_id) REFERENCES leads(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS complaints (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      lead_id INTEGER NOT NULL UNIQUE,
+      assigned_to INTEGER,
+      status TEXT NOT NULL DEFAULT 'Active' CHECK (status IN ('Active', 'Resolved')),
+      client_access_token_hash TEXT UNIQUE,
+      resolved_at DATETIME,
+      reopened_count INTEGER NOT NULL DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (lead_id) REFERENCES leads(id) ON DELETE CASCADE,
+      FOREIGN KEY (assigned_to) REFERENCES users(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_complaints_assignee_status
+      ON complaints(assigned_to, status, updated_at DESC);
+    CREATE TRIGGER IF NOT EXISTS trg_complaints_sync_lead_assignment
+      AFTER UPDATE OF assigned_to ON leads
+      WHEN OLD.assigned_to IS NOT NEW.assigned_to
+    BEGIN
+      UPDATE complaints
+      SET assigned_to = NEW.assigned_to, updated_at = datetime('now')
+      WHERE lead_id = NEW.id;
+    END;
+
+    CREATE TABLE IF NOT EXISTS complaint_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      complaint_id INTEGER NOT NULL,
+      sender_type TEXT NOT NULL CHECK (sender_type IN ('staff', 'client')),
+      sender_user_id INTEGER,
+      body TEXT NOT NULL,
+      -- JSON list of { name, type, size, data } where data is a base64 data
+      -- URL; NULL/[] when the message has no attachments.
+      attachments TEXT,
+      read_by_staff INTEGER NOT NULL DEFAULT 0,
+      read_by_client INTEGER NOT NULL DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (complaint_id) REFERENCES complaints(id) ON DELETE CASCADE,
+      FOREIGN KEY (sender_user_id) REFERENCES users(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_complaint_messages_created
+      ON complaint_messages(complaint_id, created_at);
+
+    -- Full audit trail for complaint lifecycle transitions:
+    -- opened / reassigned / closed / reopened. Conversations themselves live in
+    -- complaint_messages; this table records WHEN the status or handler changed
+    -- so the admin can replay the complete history, not just the latest state.
+    CREATE TABLE IF NOT EXISTS complaint_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      complaint_id INTEGER NOT NULL,
+      event_type TEXT NOT NULL
+        CHECK (event_type IN ('opened', 'reassigned', 'closed', 'reopened')),
+      actor_type TEXT NOT NULL DEFAULT 'system'
+        CHECK (actor_type IN ('staff', 'client', 'system')),
+      actor_user_id INTEGER,
+      from_status TEXT,
+      to_status TEXT,
+      from_assignee INTEGER,
+      to_assignee INTEGER,
+      note TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (complaint_id) REFERENCES complaints(id) ON DELETE CASCADE,
+      FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_complaint_events_complaint
+      ON complaint_events(complaint_id, created_at);
+
+    -- Reassignment reaches the complaint table through the lead-assignment
+    -- trigger above (and through the complaint reassign endpoint), so the audit
+    -- row is written here to cover every path with a single source of truth.
+    CREATE TRIGGER IF NOT EXISTS trg_complaint_events_reassign
+      AFTER UPDATE OF assigned_to ON complaints
+      WHEN OLD.assigned_to IS NOT NEW.assigned_to
+    BEGIN
+      INSERT INTO complaint_events
+        (complaint_id, event_type, actor_type, from_assignee, to_assignee, note)
+      VALUES
+        (NEW.id, 'reassigned', 'system', OLD.assigned_to, NEW.assigned_to,
+         'Complaint handler changed.');
+    END;
+
+    -- Backfill lifecycle events for complaints that predate this table.
+    -- Guarded with NOT EXISTS so re-running the bootstrap stays idempotent.
+    INSERT INTO complaint_events
+      (complaint_id, event_type, actor_type, to_status, note, created_at)
+    SELECT c.id, 'opened', 'system', 'Active', 'Complaint opened.', c.created_at
+    FROM complaints c
+    WHERE NOT EXISTS (
+      SELECT 1 FROM complaint_events e
+      WHERE e.complaint_id = c.id AND e.event_type = 'opened'
+    );
+
+    INSERT INTO complaint_events
+      (complaint_id, event_type, actor_type, from_status, to_status, note, created_at)
+    SELECT c.id, 'closed', 'system', 'Active', 'Resolved',
+           'Complaint marked as resolved.', c.resolved_at
+    FROM complaints c
+    WHERE c.status = 'Resolved' AND c.resolved_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM complaint_events e
+        WHERE e.complaint_id = c.id AND e.event_type = 'closed'
+      );
 
     CREATE TABLE IF NOT EXISTS assignment_rules (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -214,6 +360,23 @@ function initSchemaAndSeed(db: Database) {
     CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, is_read);
     CREATE INDEX IF NOT EXISTS idx_tasks_lead ON tasks(lead_id);
     CREATE INDEX IF NOT EXISTS idx_tasks_assigned ON tasks(assigned_to);
+
+    -- Tombstones for leads an admin deleted in the CRM. The Google Sheet is
+    -- the source of truth for Agent Leads, so without this a lead deleted in
+    -- the CRM would simply reappear on the next sync because its row is still
+    -- in the sheet. Matching is by sheet_row_id when known, otherwise by
+    -- lower-cased lead name, which is how sheet rows map to CRM leads.
+    CREATE TABLE IF NOT EXISTS lead_suppressions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sheet_row_id TEXT,
+      lead_name TEXT NOT NULL,
+      lead_id INTEGER,
+      deleted_by TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_suppress_name
+      ON lead_suppressions (LOWER(TRIM(lead_name)));
 
     CREATE TABLE IF NOT EXISTS proposals (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -297,7 +460,221 @@ function initSchemaAndSeed(db: Database) {
       action_taken TEXT NOT NULL,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
+
+    CREATE TABLE IF NOT EXISTS client_form_fields (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      label TEXT NOT NULL,
+      type TEXT NOT NULL DEFAULT 'text',
+      required INTEGER DEFAULT 0,
+      placeholder TEXT,
+      options TEXT,
+      enabled INTEGER DEFAULT 1,
+      sort_order INTEGER DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS website_checklist (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      label TEXT NOT NULL,
+      enabled INTEGER DEFAULT 1,
+      sort_order INTEGER DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    -- Admin-managed routing: which employee(s) handle which website type.
+    -- One type may be handled by several employees and one employee may
+    -- handle several types (M:N). Rows are replaced wholesale by the admin
+    -- Employees page whenever the matrix is saved.
+    CREATE TABLE IF NOT EXISTS website_type_assignments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      checklist_id INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (checklist_id, user_id),
+      FOREIGN KEY (checklist_id) REFERENCES website_checklist(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS supabase_sync_ids (
+      entity TEXT NOT NULL,
+      local_id INTEGER NOT NULL,
+      remote_id TEXT NOT NULL,
+      PRIMARY KEY (entity, local_id),
+      UNIQUE (entity, remote_id)
+    );
+
+    -- Snapshot of the website types a client picked on the intake form, so the
+    -- requirements survive later edits/renames of the checklist itself.
+    CREATE TABLE IF NOT EXISTS lead_requirements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      lead_id INTEGER NOT NULL,
+      checklist_id INTEGER NOT NULL,
+      label TEXT NOT NULL,
+      UNIQUE (lead_id, checklist_id),
+      FOREIGN KEY (lead_id) REFERENCES leads(id) ON DELETE CASCADE
+    );
+
+    -- Employees responsible for a lead BEYOND leads.assigned_to (the primary
+    -- owner). Created when a client picks requirements spanning several
+    -- employees. Cleared whenever an admin manually reassigns the lead.
+    CREATE TABLE IF NOT EXISTS lead_co_assignments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      lead_id INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      UNIQUE (lead_id, user_id),
+      FOREIGN KEY (lead_id) REFERENCES leads(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    -- ==========================================
+    -- SCHEDULING & MEETING MANAGEMENT
+    -- ==========================================
+    -- A meeting is the shared record. It is always linked to a client/lead so
+    -- the admin can review a full meeting history per client.
+    CREATE TABLE IF NOT EXISTS meetings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      lead_id INTEGER,
+      title TEXT NOT NULL,
+      purpose TEXT,
+      notes TEXT,
+      location TEXT,
+      meeting_date TEXT NOT NULL,          -- YYYY-MM-DD (local business date)
+      start_time TEXT NOT NULL,            -- HH:MM (24h)
+      end_time TEXT,                       -- HH:MM (24h), optional
+      status TEXT NOT NULL DEFAULT 'scheduled'
+        CHECK (status IN ('scheduled', 'completed', 'cancelled')),
+      cancellation_reason TEXT,
+      reminder_offset_minutes INTEGER NOT NULL DEFAULT 60,
+      reminder_offsets_minutes TEXT NOT NULL DEFAULT '[60]',
+      created_by INTEGER NOT NULL,
+      cancelled_by INTEGER,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (lead_id) REFERENCES leads(id) ON DELETE CASCADE,
+      FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (cancelled_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_meetings_date ON meetings(meeting_date);
+    CREATE INDEX IF NOT EXISTS idx_meetings_lead ON meetings(lead_id);
+    CREATE INDEX IF NOT EXISTS idx_meetings_status ON meetings(status);
+
+    -- M:N link between meetings and the employees attending/handling them.
+    -- A meeting with NO row here must never surface on an employee's calendar —
+    -- that is the single source of truth for "is this employee assigned?".
+    CREATE TABLE IF NOT EXISTS meeting_participants (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      meeting_id INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (meeting_id, user_id),
+      FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_meeting_participants_meeting ON meeting_participants(meeting_id);
+    CREATE INDEX IF NOT EXISTS idx_meeting_participants_user ON meeting_participants(user_id);
+
+    -- One reminder row per (meeting, employee, offset).
+    CREATE TABLE IF NOT EXISTS meeting_reminders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      meeting_id INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      remind_at TEXT NOT NULL,             -- ISO-ish 'YYYY-MM-DD HH:MM:SS' local
+      offset_minutes INTEGER NOT NULL DEFAULT 60,
+      status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'sent', 'cancelled')),
+      notification_id INTEGER,             -- link into notifications once sent
+      sent_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (meeting_id, user_id, offset_minutes),
+      FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_meeting_reminders_due ON meeting_reminders(status, remind_at);
   `);
+
+  const hadMultipleReminderConfig = columnExists(db, 'meetings', 'reminder_offsets_minutes');
+  if (!hadMultipleReminderConfig) {
+    db.run(`ALTER TABLE meetings ADD COLUMN reminder_offsets_minutes TEXT NOT NULL DEFAULT '[60]'`);
+    db.run(`
+      UPDATE meetings
+      SET reminder_offsets_minutes = '[' || COALESCE(
+        (SELECT group_concat(DISTINCT offset_minutes)
+         FROM meeting_reminders WHERE meeting_id = meetings.id),
+        reminder_offset_minutes
+      ) || ']'
+    `);
+  }
+
+  const reminderIndexes = db.exec(`PRAGMA index_list('meeting_reminders')`)[0];
+  const hasLegacyReminderUnique = reminderIndexes?.values.some((index) => {
+    if (Number(index[2]) !== 1) return false;
+    const indexName = String(index[1]).replace(/'/g, "''");
+    const details = db.exec(`PRAGMA index_info('${indexName}')`)[0];
+    const columns = details?.values.map((column) => String(column[2])) || [];
+    return columns.length === 2 && columns.includes('meeting_id') && columns.includes('user_id');
+  });
+  if (hasLegacyReminderUnique) {
+    db.run(`
+      CREATE TABLE meeting_reminders_migrated (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        meeting_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        remind_at TEXT NOT NULL,
+        offset_minutes INTEGER NOT NULL DEFAULT 60,
+        status TEXT NOT NULL DEFAULT 'pending'
+          CHECK (status IN ('pending', 'sent', 'cancelled')),
+        notification_id INTEGER,
+        sent_at DATETIME,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (meeting_id, user_id, offset_minutes),
+        FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+      INSERT INTO meeting_reminders_migrated
+        (id, meeting_id, user_id, remind_at, offset_minutes, status,
+         notification_id, sent_at, created_at)
+      SELECT id, meeting_id, user_id, remind_at, offset_minutes, status,
+             notification_id, sent_at, created_at
+      FROM meeting_reminders;
+      DROP TABLE meeting_reminders;
+      ALTER TABLE meeting_reminders_migrated RENAME TO meeting_reminders;
+      CREATE INDEX idx_meeting_reminders_due ON meeting_reminders(status, remind_at);
+    `);
+  }
+
+  // The original `notifications` table hard-required a lead_id, so a meeting
+  // reminder (a meeting does not have to be tied to a lead) could never be
+  // delivered through the existing bell. SQLite cannot relax a NOT NULL column
+  // in place, so rebuild the table once with a nullable lead_id plus meeting_id
+  // and a discriminator column. Guarded so it runs exactly once.
+  if (!columnExists(db, 'notifications', 'meeting_id')) {
+    try {
+      db.run(`
+        CREATE TABLE notifications_migrated (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL,
+          lead_id INTEGER,
+          meeting_id INTEGER,
+          type TEXT NOT NULL DEFAULT 'lead',
+          message TEXT NOT NULL,
+          is_read INTEGER DEFAULT 0,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          FOREIGN KEY (user_id) REFERENCES users(id),
+          FOREIGN KEY (lead_id) REFERENCES leads(id) ON DELETE CASCADE,
+          FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
+        );
+        INSERT INTO notifications_migrated (id, user_id, lead_id, message, is_read, created_at, type)
+          SELECT id, user_id, lead_id, message, is_read, created_at, 'lead' FROM notifications;
+        DROP TABLE notifications;
+        ALTER TABLE notifications_migrated RENAME TO notifications;
+        CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, is_read);
+        CREATE INDEX IF NOT EXISTS idx_notif_meeting ON notifications(meeting_id);
+      `);
+      console.log('[DB] notifications table migrated to support meeting reminders');
+    } catch (e) {
+      console.error('Error migrating notifications table:', e);
+    }
+  }
 
   // Migrate columns safely if not present
   try {
@@ -339,6 +716,12 @@ function initSchemaAndSeed(db: Database) {
     db.run(`ALTER TABLE leads ADD COLUMN deleted_at DATETIME;`);
   } catch (e) {}
 
+  // Final Leads: admin-picked leads to actively work on (see migrations/
+  // 20261012000000_final-leads.sql for the Supabase mirror).
+  try {
+    db.run(`ALTER TABLE leads ADD COLUMN is_final INTEGER DEFAULT 0;`);
+  } catch (e) {}
+
   try {
     db.run(`ALTER TABLE activity_log ADD COLUMN type TEXT DEFAULT 'note';`);
   } catch (e) {}
@@ -350,6 +733,12 @@ function initSchemaAndSeed(db: Database) {
   } catch (e) {}
   try {
     db.run(`ALTER TABLE activity_log ADD COLUMN action_items TEXT;`);
+  } catch (e) {}
+  try {
+    db.run(`ALTER TABLE activity_log ADD COLUMN author_name TEXT;`);
+  } catch (e) {}
+  try {
+    db.run(`ALTER TABLE activity_log ADD COLUMN author_role TEXT;`);
   } catch (e) {}
 
   // Google Sheets integration table migrations
@@ -374,6 +763,57 @@ function initSchemaAndSeed(db: Database) {
   try {
     db.run(`ALTER TABLE sheets_buffer ADD COLUMN mark_lead TEXT;`);
   } catch (e) {}
+  // Message attachments (screenshots, PDFs, logs) ride inline on complaint
+  // messages as a JSON list of base64 data URLs. Added for databases created
+  // before the column existed; harmless no-op once present.
+  try {
+    db.run(`ALTER TABLE complaint_messages ADD COLUMN attachments TEXT;`);
+  } catch (e) {}
+
+  // The `users.role` CHECK constraint originally allowed only 'admin' and
+  // 'employee'. The client-facing portal needs a third role, and SQLite cannot
+  // relax a CHECK in place, so rebuild the table once with the wider set.
+  // Rebuilding preserves ids (leads/assignments reference them) and passwords.
+  if (!userRoleSupports(db, 'client')) {
+    try {
+      // A previous run may have crashed midway through this rebuild and left a
+      // `users_migrated` table behind. CREATE TABLE (without IF NOT EXISTS)
+      // would then throw and abort the rebuild forever, leaving the role
+      // CHECK stuck on the old ('admin','employee') set. Clear any leftover
+      // staging table first so the migration is re-runnable.
+      db.run(`DROP TABLE IF EXISTS users_migrated;`);
+
+      // `DROP TABLE users` fails with "FOREIGN KEY constraint failed" because
+      // child tables (leads.assigned_to, assignment_rules.assign_to_user_id,
+      // etc.) reference it by id. Enforcing mode must be suspended for the
+      // swap; `legacy_alter_table` additionally stops the rename from
+      // repointing those child FK definitions at the staging table. Ids are
+      // copied verbatim, so every existing reference stays valid afterwards.
+      // NOTE: PRAGMA foreign_keys is a no-op inside a transaction, so both
+      // pragmas are issued as their own statements before the rebuild.
+      db.run(`PRAGMA foreign_keys = OFF;`);
+      db.run(`PRAGMA legacy_alter_table = ON;`);
+      db.run(`
+        CREATE TABLE users_migrated (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          email TEXT NOT NULL UNIQUE,
+          password_hash TEXT NOT NULL,
+          role TEXT NOT NULL CHECK (role IN ('admin', 'employee', 'client')),
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+        INSERT INTO users_migrated (id, name, email, password_hash, role, created_at)
+          SELECT id, name, email, password_hash, role, created_at FROM users;
+        DROP TABLE users;
+        ALTER TABLE users_migrated RENAME TO users;
+      `);
+      db.run(`PRAGMA foreign_keys = ON;`);
+      db.run(`PRAGMA legacy_alter_table = OFF;`);
+      console.log('[DB] users table migrated to support the client portal role');
+    } catch (e) {
+      console.error('Error migrating users role constraint:', e);
+    }
+  }
 
   // Ensure Google Sheet config points to sheet "Leads" and worksheet "sheet 1"
   try {
@@ -385,12 +825,21 @@ function initSchemaAndSeed(db: Database) {
     `);
   } catch (e) {}
 
-  // Seed the user's exact Google Sheet rows for "Leads" (worksheet "sheet 1")
-  try {
-    const wassanCheck = db.exec("SELECT COUNT(*) FROM sheets_buffer WHERE name LIKE '%Wassan Dental%';");
-    const hasWassan = Number(wassanCheck[0]?.values[0]?.[0] || 0);
+  // Demo/sample data is only ever seeded outside production. On Vercel the
+  // database lives in an ephemeral /tmp that is wiped whenever a serverless
+  // instance recycles, so re-seeding on every cold start would repopulate the
+  // site with fabricated clients that then silently vanish. The schema
+  // migrations below always run; only the sample rows are skipped.
+  const IS_SERVERLESS = Boolean(process.env.VERCEL);
 
-    if (hasWassan === 0) {
+  // Seed the user's exact Google Sheet rows for "Leads" (worksheet "sheet 1")
+  // Local/dev only: these are placeholder rows, not real sheet content.
+  try {
+    if (!IS_SERVERLESS) {
+      const wassanCheck = db.exec("SELECT COUNT(*) FROM sheets_buffer WHERE name LIKE '%Wassan Dental%';");
+      const hasWassan = Number(wassanCheck[0]?.values[0]?.[0] || 0);
+
+      if (hasWassan === 0) {
       db.run(`DELETE FROM sheets_buffer;`);
       db.run(`
         INSERT INTO sheets_buffer (
@@ -449,6 +898,7 @@ function initSchemaAndSeed(db: Database) {
           0
         );
       `);
+      }
     }
   } catch (e) {
     console.error('Error seeding updated Google Sheets rows:', e);
@@ -469,18 +919,20 @@ function initSchemaAndSeed(db: Database) {
   const userCountRes = db.exec('SELECT COUNT(*) FROM users;');
   const userCount = Number(userCountRes[0]?.values[0]?.[0] || 0);
 
-  if (userCount === 0) {
+  if (userCount === 0 && !IS_SERVERLESS) {
     console.log('Initializing user accounts and assignment rules...');
 
-    // Passwords per schema:
-    // Admin: Admin@123
-    // Sarah, Employee 2, Employee 3: Employee@123
-    const adminHash = bcrypt.hashSync('Admin@123', 10);
-    const empHash = bcrypt.hashSync('Employee@123', 10);
+    // Passwords per the client's stated access list:
+    //   Admin panel   : Admin@gmail.com  / admin123
+    //   Staff demo    : (each employee account) / employee123
+    // The old demo logins (employee@gmail.com, admin@company.com) and the
+    // shared client-portal account (CRM@gmail.com) were removed: staff only.
+    const adminHash = bcrypt.hashSync('admin123', 10);
+    const empHash = bcrypt.hashSync('employee123', 10);
 
     db.run(
       `INSERT INTO users (id, name, email, password_hash, role) VALUES 
-       (1, 'Admin', 'admin@company.com', ?, 'admin'),
+       (1, 'Admin', 'Admin@gmail.com', ?, 'admin'),
        (2, 'Sarah', 'sarah@company.com', ?, 'employee'),
        (3, 'Employee 2', 'emp2@company.com', ?, 'employee'),
        (4, 'Employee 3', 'emp3@company.com', ?, 'employee');`,
@@ -506,6 +958,57 @@ function initSchemaAndSeed(db: Database) {
     );
   }
 
+  // ---------------------------------------------------------------
+  // Canonical login account (idempotent).
+  //
+  // The original seed above only runs when the users table is completely
+  // empty, so on an established database the account the client
+  // actually signs in with (Admin@gmail.com) would never exist. This block
+  // reconciles it on every boot without touching ids, so existing lead
+  // assignments survive:
+  //   - missing account  -> created
+  //   - existing account -> password re-synced to the canonical value
+  // Email lookup is case-insensitive because SQLite's `=` is case-sensitive
+  // for text, and the client's list mixes casing (Admin@gmail.com).
+  //
+  // NOTE: the old employee@gmail.com demo account was removed at the client's
+  // request and must NOT be recreated here.
+  // ---------------------------------------------------------------
+  try {
+    const canonicalAccounts: Array<{
+      name: string;
+      email: string;
+      password: string;
+      role: string;
+    }> = [
+      { name: 'Admin', email: 'Admin@gmail.com', password: 'admin123', role: 'admin' },
+    ];
+
+    for (const account of canonicalAccounts) {
+      const existing = db.exec(
+        `SELECT id FROM users WHERE LOWER(email) = LOWER('${account.email.replace(/'/g, "''")}');`
+      );
+      const hash = bcrypt.hashSync(account.password, 10);
+
+      if (existing[0]?.values?.[0]?.[0] != null) {
+        // Re-sync the password only; name/role are left as the admin set them.
+        db.run(`UPDATE users SET password_hash = ? WHERE id = ?;`, [
+          hash,
+          existing[0].values[0][0],
+        ]);
+      } else {
+        db.run(
+          `INSERT INTO users (name, email, password_hash, role, created_at)
+           VALUES (?, ?, ?, ?, datetime('now'));`,
+          [account.name, account.email, hash, account.role]
+        );
+        console.log(`[DB] Created canonical login account ${account.email}`);
+      }
+    }
+  } catch (e) {
+    console.error('Error reconciling canonical login accounts:', e);
+  }
+
   // Ensure default automation rules exist
   try {
     const autoCountRes = db.exec('SELECT COUNT(*) FROM automation_rules;');
@@ -529,6 +1032,40 @@ function initSchemaAndSeed(db: Database) {
   } catch (err) {
     console.error('Error initializing automation rules:', err);
   }
+
+  // Seed default client form fields and website-type checklist.
+  // ONLY on first-time table creation (see had* flags above) so that
+  // permanently deleting every row is respected across restarts.
+  try {
+    if (!hadClientFormFields) {
+      db.run(`
+        INSERT INTO client_form_fields (label, type, required, placeholder, options, enabled, sort_order) VALUES
+        ('Website Languages Needed', 'select', 0, 'Select languages', 'English,Arabic,Bilingual (English + Arabic),Other', 1, 1),
+        ('Estimated Number of Pages', 'select', 0, 'Select a range', '1 - 5 pages,6 - 10 pages,11 - 20 pages,20+ pages', 1, 2),
+        ('Social Media / Branding Notes', 'textarea', 0, 'Share any brand colors, logos, or social media profiles we should design around...', NULL, 1, 3),
+        ('Do you need an AI Chatbot?', 'select', 0, 'Select an option', 'Yes - AI Chatbot,Not sure yet,No', 1, 4);
+      `);
+    }
+
+    if (!hadWebsiteChecklist) {
+      db.run(`
+        INSERT INTO website_checklist (label, enabled, sort_order) VALUES
+        ('Corporate / Company Website', 1, 1),
+        ('E-commerce / Online Store', 1, 2),
+        ('Custom Web Application / Portal', 1, 3),
+        ('Booking & Scheduling Website', 1, 4),
+        ('Portfolio / Showcase Website', 1, 5),
+        ('Restaurant & Food Ordering Website', 1, 6),
+        ('Real Estate / Listings Website', 1, 7),
+        ('Landing Page / Campaign Microsite', 1, 8),
+        ('Blog / News Website', 1, 9),
+        ('Donation / Non-profit Website', 1, 10),
+        ('Other / Not Sure', 1, 11);
+      `);
+    }
+  } catch (err) {
+    console.error('Error seeding client form config:', err);
+  }
 }
 
 export function clearAllBusinessData(): { success: boolean; message: string } {
@@ -541,16 +1078,23 @@ export function clearAllBusinessData(): { success: boolean; message: string } {
       DELETE FROM notifications;
       DELETE FROM proposals;
       DELETE FROM email_logs;
+      DELETE FROM lead_requirements;
+      DELETE FROM lead_co_assignments;
       DELETE FROM leads;
       DELETE FROM contacts;
       DELETE FROM companies;
       DELETE FROM sheets_buffer;
       DELETE FROM sheets_sync_logs;
       DELETE FROM automation_logs;
+      DELETE FROM meeting_reminders;
+      DELETE FROM meeting_participants;
+      DELETE FROM meetings;
       UPDATE sheets_sync_config SET total_synced = 0, last_synced_at = NULL;
     `);
     try {
-      dbInstance.run(`DELETE FROM sqlite_sequence WHERE name IN ('tasks', 'activity_log', 'notifications', 'proposals', 'email_logs', 'leads', 'contacts', 'companies', 'sheets_buffer', 'sheets_sync_logs', 'automation_logs');`);
+      // website_type_assignments is admin configuration (like assignment_rules)
+      // and deliberately survives a business-data wipe.
+      dbInstance.run(`DELETE FROM sqlite_sequence WHERE name IN ('tasks', 'activity_log', 'notifications', 'proposals', 'email_logs', 'lead_requirements', 'lead_co_assignments', 'leads', 'contacts', 'companies', 'sheets_buffer', 'sheets_sync_logs', 'automation_logs', 'meeting_reminders', 'meeting_participants', 'meetings');`);
     } catch (e) {}
     saveDb();
     console.log('CRM business data cleared successfully.');

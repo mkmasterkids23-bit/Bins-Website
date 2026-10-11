@@ -309,19 +309,19 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
     <div className="space-y-6">
       {/* Toast */}
       {toastMessage && (
-        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800 shadow-lg animate-in fade-in slide-in-from-bottom-2">
-          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-3 text-xs font-semibold text-emerald-800 dark:text-emerald-200 shadow-lg animate-in fade-in slide-in-from-bottom-2">
+          <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
           <span>{toastMessage}</span>
         </div>
       )}
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 dark:border-slate-700 pb-4">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900">
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
             Employees
           </h1>
-          <p className="mt-0.5 text-xs text-slate-500">
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
             Review team statistics, workload, client progress and complete employee histories.
           </p>
         </div>
@@ -345,7 +345,7 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
       </div>
 
           {teamStatsError && (
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-4 py-3 text-xs text-rose-700 dark:text-rose-300">
               <span>{teamStatsError}</span>
               <button
                 type="button"
@@ -366,18 +366,18 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
               ['Closed complaints', teamStats?.complaints?.resolved ?? 0, 'Resolved conversations', <CheckCircle2 key="closed-complaints" />],
               ['Reopened complaints', teamStats?.complaints?.reopenedComplaints ?? 0, 'Reopened at least once', <RefreshCw key="reopened-complaints" />],
             ].map(([label, value, detail, icon]) => (
-              <div key={String(label)} className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+              <div key={String(label)} className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-xs">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                    <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
                       {label}
                     </p>
-                    <p className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
+                    <p className="mt-1 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
                       {teamStatsLoading ? '—' : value}
                     </p>
-                    <p className="mt-0.5 truncate text-[11px] text-slate-500">{detail}</p>
+                    <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">{detail}</p>
                   </div>
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 [&>svg]:h-4 [&>svg]:w-4">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 [&>svg]:h-4 [&>svg]:w-4">
                     {icon}
                   </div>
                 </div>
@@ -386,10 +386,10 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
           </section>
 
           <section className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-xs">
               <div className="mb-3">
-                <h2 className="text-sm font-bold text-slate-900">Clients by employee</h2>
-                <p className="text-[11px] text-slate-400">Assigned client workload</p>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">Clients by employee</h2>
+                <p className="text-[11px] text-slate-400 dark:text-slate-500">Assigned client workload</p>
               </div>
               {performanceRows.length > 0 ? (
                 <ResponsiveContainer width="100%" height={220}>
@@ -410,16 +410,16 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
                   </BarChart>
                 </ResponsiveContainer>
               ) : (
-                <div className="flex h-[220px] items-center justify-center text-xs text-slate-400">
+                <div className="flex h-[220px] items-center justify-center text-xs text-slate-400 dark:text-slate-500">
                   {teamStatsLoading ? 'Loading team data...' : 'No employee workload yet.'}
                 </div>
               )}
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-xs">
               <div className="mb-3">
-                <h2 className="text-sm font-bold text-slate-900">Complaint status</h2>
-                <p className="text-[11px] text-slate-400">Open compared with closed conversations</p>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">Complaint status</h2>
+                <p className="text-[11px] text-slate-400 dark:text-slate-500">Open compared with closed conversations</p>
               </div>
               {complaintRows.length > 0 ? (
                 <div className="flex items-center justify-center gap-2">
@@ -442,27 +442,27 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
                   </ResponsiveContainer>
                   <div className="space-y-2 text-xs">
                     {complaintRows.map((row) => (
-                      <p key={row.name} className="flex items-center gap-2 font-semibold text-slate-700">
+                      <p key={row.name} className="flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-200">
                         <span className="h-2.5 w-2.5 rounded-full" style={{ background: row.color }} />
                         {row.name}: {row.value}
                       </p>
                     ))}
-                    <p className="text-[11px] text-rose-600">
+                    <p className="text-[11px] text-rose-600 dark:text-rose-400">
                       {teamStats?.complaints?.reopenedComplaints ?? 0} reopened
                     </p>
                   </div>
                 </div>
               ) : (
-                <div className="flex h-[220px] items-center justify-center text-xs text-slate-400">
+                <div className="flex h-[220px] items-center justify-center text-xs text-slate-400 dark:text-slate-500">
                   {teamStatsLoading ? 'Loading complaint data...' : 'No complaints yet.'}
                 </div>
               )}
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-xs">
               <div className="mb-3">
-                <h2 className="text-sm font-bold text-slate-900">Client progress</h2>
-                <p className="text-[11px] text-slate-400">Clients at each pipeline stage</p>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">Client progress</h2>
+                <p className="text-[11px] text-slate-400 dark:text-slate-500">Clients at each pipeline stage</p>
               </div>
               <ResponsiveContainer width="100%" height={220}>
                 <BarChart data={pipelineRows} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
@@ -485,11 +485,11 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
       {/* Team member directory */}
       {/* Non-admin notice */}
       {!isAdmin && (
-        <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+        <div className="flex items-start gap-3 rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-4 text-xs text-amber-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
           <div>
             <p className="font-bold">Administrator access required</p>
-            <p className="mt-0.5 leading-relaxed text-amber-800">
+            <p className="mt-0.5 leading-relaxed text-amber-800 dark:text-amber-200">
               Assigning employees to a specific website checklist is an admin-only rule. Sign in
               with the admin account (<span className="font-semibold">Admin@gmail.com</span>) and
               open Settings → Employees &amp; Rules → Routing Rules to manage it.
@@ -501,13 +501,13 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
       {/* Search + role filter */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative w-full sm:max-w-xs">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
           <input
             value={searchTerm}
             onChange={(event) => setSearchTerm(event.target.value)}
             placeholder="Search by name or email..."
             aria-label="Search employees"
-            className="w-full rounded-lg border border-slate-200 py-2 pl-8 pr-3 text-xs text-slate-900 focus:border-indigo-400 focus:outline-none"
+            className="w-full rounded-lg border border-slate-200 dark:border-slate-700 py-2 pl-8 pr-3 text-xs text-slate-900 dark:text-white focus:border-indigo-400 focus:outline-none"
           />
         </div>
         <div className="flex items-center gap-1.5">
@@ -525,7 +525,7 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
               className={`rounded-lg px-3 py-1.5 text-[11px] font-semibold transition ${
                 roleFilter === key
                   ? 'bg-indigo-600 text-white'
-                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50'
               }`}
             >
               {label}
@@ -536,26 +536,26 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
 
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-bold text-slate-900">All employees</h2>
-          <p className="text-[11px] text-slate-500">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">All employees</h2>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
             Select a team member to see their individual metrics and full client conversation history.
           </p>
         </div>
         {teamStatsLoading && (
-          <span className="text-[11px] text-indigo-600" role="status">Refreshing team data...</span>
+          <span className="text-[11px] text-indigo-600 dark:text-indigo-400" role="status">Refreshing team data...</span>
         )}
       </div>
 
       {/* Employees Table */}
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+      <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xs">
         {loading ? (
           <div className="flex h-48 items-center justify-center">
             <div className="h-6 w-6 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent" />
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-600" id="employees-table">
-              <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <table className="w-full text-left text-xs text-slate-600 dark:text-slate-300" id="employees-table">
+              <thead className="border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 <tr>
                   <th className="py-3 px-4">Name</th>
                   <th className="py-3 px-4">Email</th>
@@ -568,10 +568,10 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {filteredEmployees.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="py-10 text-center text-xs text-slate-400">
+                    <td colSpan={9} className="py-10 text-center text-xs text-slate-400 dark:text-slate-500">
                       No employees match your search.
                     </td>
                   </tr>
@@ -585,30 +585,30 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
                   >
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-2.5">
-                        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 font-bold text-indigo-700 text-xs">
+                        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 dark:bg-indigo-500/10 font-bold text-indigo-700 dark:text-indigo-300 text-xs">
                           {emp.name.slice(0, 2).toUpperCase()}
                         </div>
-                        <span className="font-bold text-slate-900">{emp.name}</span>
+                        <span className="font-bold text-slate-900 dark:text-white">{emp.name}</span>
                       </div>
                     </td>
 
-                    <td className="py-3.5 px-4 font-mono text-slate-700">{emp.email}</td>
+                    <td className="py-3.5 px-4 font-mono text-slate-700 dark:text-slate-200">{emp.email}</td>
 
                     <td className="py-3.5 px-4">
                       {emp.role === 'admin' ? (
-                        <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 uppercase">
+                        <span className="inline-flex items-center gap-1 rounded bg-amber-50 dark:bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300 uppercase">
                           <Shield className="h-3 w-3" />
                           Admin
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 rounded bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700 uppercase">
+                        <span className="inline-flex items-center gap-1 rounded bg-blue-50 dark:bg-blue-500/10 px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:text-blue-300 uppercase">
                           Employee
                         </span>
                       )}
                     </td>
 
                     <td className="py-3.5 px-4 text-right">
-                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-800">
+                      <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 text-xs font-bold text-slate-800 dark:text-slate-100">
                         {performanceRows.find((row) => row.id === emp.id)?.lead_count ??
                           emp.active_lead_count ??
                           0}
@@ -627,7 +627,7 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
                       {performanceRows.find((row) => row.id === emp.id)?.total_complaints ?? 0}
                     </td>
 
-                    <td className="py-3.5 px-4 text-slate-400 text-[11px]">
+                    <td className="py-3.5 px-4 text-slate-400 dark:text-slate-500 text-[11px]">
                       {emp.created_at ? new Date(emp.created_at).toLocaleDateString() : '—'}
                     </td>
 
@@ -637,10 +637,10 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
                           event.stopPropagation();
                           setSelectedEmployee(emp);
                         }}
-                        className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 transition-colors"
+                        className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                         title="Open full profile & complaint history"
                       >
-                        <Eye className="h-3 w-3 text-indigo-500" />
+                        <Eye className="h-3 w-3 text-indigo-500 dark:text-indigo-400" />
                         <span>Profile</span>
                       </button>
                       <button
@@ -648,7 +648,7 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
                           event.stopPropagation();
                           openEditModal(emp);
                         }}
-                        className="inline-flex items-center gap-1 rounded border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 transition-colors"
+                        className="inline-flex items-center gap-1 rounded border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50 dark:bg-indigo-500/10 px-2 py-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-500/15 transition-colors"
                         title="Edit employee information"
                       >
                         <Pencil className="h-3 w-3" />
@@ -661,10 +661,10 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
                           setResetPassword('');
                           setShowResetModal(emp);
                         }}
-                        className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 transition-colors"
+                        className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                         title="Reset Password"
                       >
-                        <Key className="h-3 w-3 text-slate-400" />
+                        <Key className="h-3 w-3 text-slate-400 dark:text-slate-500" />
                         <span>Reset Pass</span>
                       </button>
 
@@ -674,7 +674,7 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
                             event.stopPropagation();
                             setShowDeleteConfirm(emp);
                           }}
-                          className="inline-flex items-center gap-1 rounded border border-rose-200 bg-white px-2 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50 transition-colors"
+                          className="inline-flex items-center gap-1 rounded border border-rose-200 dark:border-rose-500/30 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
                           title="Remove Employee"
                         >
                           <Trash2 className="h-3 w-3" />
@@ -693,26 +693,26 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
       {/* Modal: Add Employee */}
       {showAddModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl animate-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-sm font-bold text-slate-900">Add New Team Member</h3>
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-xl animate-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800/60 pb-3">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Add New Team Member</h3>
               <button
                 onClick={() => setShowAddModal(false)}
-                className="text-slate-400 hover:text-slate-600"
+                className="text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {formError && (
-              <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-700">
+              <div className="mt-3 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 p-2.5 text-xs text-rose-700 dark:text-rose-300">
                 {formError}
               </div>
             )}
 
             <form onSubmit={handleCreateEmployee} className="mt-4 space-y-3.5">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                   Full Name
                 </label>
                 <input
@@ -721,12 +721,12 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
                   value={newEmployee.name}
                   onChange={(e) => setNewEmployee({ ...newEmployee, name: e.target.value })}
                   placeholder="e.g. David Miller"
-                  className="w-full rounded-lg border border-slate-300 p-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-hidden"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-600 p-2 text-xs text-slate-900 dark:text-white focus:border-indigo-600 focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                   Work Email
                 </label>
                 <input
@@ -735,12 +735,12 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
                   value={newEmployee.email}
                   onChange={(e) => setNewEmployee({ ...newEmployee, email: e.target.value })}
                   placeholder="david@company.com"
-                  className="w-full rounded-lg border border-slate-300 p-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-hidden"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-600 p-2 text-xs text-slate-900 dark:text-white focus:border-indigo-600 focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                   Temporary Password
                 </label>
                 <input
@@ -751,16 +751,16 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
                     setNewEmployee({ ...newEmployee, tempPassword: e.target.value })
                   }
                   placeholder="e.g. Employee@123"
-                  className="w-full rounded-lg border border-slate-300 p-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-hidden"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-600 p-2 text-xs text-slate-900 dark:text-white focus:border-indigo-600 focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Role</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Role</label>
                 <select
                   value={newEmployee.role}
                   onChange={(e) => setNewEmployee({ ...newEmployee, role: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 p-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-hidden"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-600 p-2 text-xs text-slate-900 dark:text-white focus:border-indigo-600 focus:outline-hidden"
                 >
                   <option value="employee">Sales Representative (Employee)</option>
                   <option value="admin">Administrator</option>
@@ -771,7 +771,7 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
                 <button
                   type="button"
                   onClick={() => setShowAddModal(false)}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Cancel
                 </button>
@@ -790,32 +790,32 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
       {/* Modal: Edit Employee */}
       {showEditModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl animate-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-sm font-bold text-slate-900">Edit Employee Information</h3>
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-xl animate-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800/60 pb-3">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Edit Employee Information</h3>
               <button
                 onClick={() => setShowEditModal(null)}
-                className="text-slate-400 hover:text-slate-600"
+                className="text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <p className="mt-2 text-xs text-slate-500">
+            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
               Update name, email or role for{' '}
-              <span className="font-semibold text-slate-800">{showEditModal.name}</span>. Use
+              <span className="font-semibold text-slate-800 dark:text-slate-100">{showEditModal.name}</span>. Use
               &quot;Reset Pass&quot; to change the password.
             </p>
 
             {formError && (
-              <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-700">
+              <div className="mt-3 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 p-2.5 text-xs text-rose-700 dark:text-rose-300">
                 {formError}
               </div>
             )}
 
             <form onSubmit={handleEditEmployee} className="mt-4 space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                   Full Name
                 </label>
                 <input
@@ -824,12 +824,12 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
                   value={editEmployee.name}
                   onChange={(e) => setEditEmployee({ ...editEmployee, name: e.target.value })}
                   placeholder="e.g. David Miller"
-                  className="w-full rounded-lg border border-slate-300 p-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-hidden"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-600 p-2 text-xs text-slate-900 dark:text-white focus:border-indigo-600 focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                   Work Email
                 </label>
                 <input
@@ -838,16 +838,16 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
                   value={editEmployee.email}
                   onChange={(e) => setEditEmployee({ ...editEmployee, email: e.target.value })}
                   placeholder="david@company.com"
-                  className="w-full rounded-lg border border-slate-300 p-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-hidden"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-600 p-2 text-xs text-slate-900 dark:text-white focus:border-indigo-600 focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Role</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Role</label>
                 <select
                   value={editEmployee.role}
                   onChange={(e) => setEditEmployee({ ...editEmployee, role: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 p-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-hidden"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-600 p-2 text-xs text-slate-900 dark:text-white focus:border-indigo-600 focus:outline-hidden"
                 >
                   <option value="employee">Sales Representative (Employee)</option>
                   <option value="admin">Administrator</option>
@@ -859,7 +859,7 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
                 <button
                   type="button"
                   onClick={() => setShowEditModal(null)}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Cancel
                 </button>
@@ -878,30 +878,30 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
       {/* Modal: Reset Password */}
       {showResetModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl animate-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-sm font-bold text-slate-900">Reset Password</h3>
+          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-xl animate-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800/60 pb-3">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Reset Password</h3>
               <button
                 onClick={() => setShowResetModal(null)}
-                className="text-slate-400 hover:text-slate-600"
+                className="text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <p className="mt-2 text-xs text-slate-500">
-              Set a new password for <span className="font-semibold text-slate-800">{showResetModal.name}</span>.
+            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+              Set a new password for <span className="font-semibold text-slate-800 dark:text-slate-100">{showResetModal.name}</span>.
             </p>
 
             {formError && (
-              <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-700">
+              <div className="mt-3 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 p-2.5 text-xs text-rose-700 dark:text-rose-300">
                 {formError}
               </div>
             )}
 
             <form onSubmit={handleResetPassword} className="mt-4 space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                   New Password
                 </label>
                 <input
@@ -910,7 +910,7 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
                   value={resetPassword}
                   onChange={(e) => setResetPassword(e.target.value)}
                   placeholder="At least 6 characters..."
-                  className="w-full rounded-lg border border-slate-300 p-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-hidden"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-600 p-2 text-xs text-slate-900 dark:text-white focus:border-indigo-600 focus:outline-hidden"
                 />
               </div>
 
@@ -918,7 +918,7 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
                 <button
                   type="button"
                   onClick={() => setShowResetModal(null)}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Cancel
                 </button>
@@ -937,22 +937,22 @@ export const EmployeesPage: React.FC<{ onNavigate?: (view: string, leadId?: numb
       {/* Confirmation Dialog: Delete Employee */}
       {showDeleteConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl animate-in zoom-in-95">
-            <div className="flex items-center gap-3 text-rose-600">
+          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-xl animate-in zoom-in-95">
+            <div className="flex items-center gap-3 text-rose-600 dark:text-rose-400">
               <AlertTriangle className="h-6 w-6 shrink-0" />
-              <h3 className="text-sm font-bold text-slate-900">Remove Employee</h3>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Remove Employee</h3>
             </div>
 
-            <p className="mt-3 text-xs text-slate-600 leading-relaxed">
-              Are you sure you want to remove <span className="font-bold text-slate-900">{showDeleteConfirm.name}</span>?
-              Their historical leads will be retained and set to <span className="font-semibold text-amber-700">Unassigned</span>.
+            <p className="mt-3 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              Are you sure you want to remove <span className="font-bold text-slate-900 dark:text-white">{showDeleteConfirm.name}</span>?
+              Their historical leads will be retained and set to <span className="font-semibold text-amber-700 dark:text-amber-300">Unassigned</span>.
             </p>
 
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setShowDeleteConfirm(null)}
-                className="rounded-lg border border-slate-200 px-3.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                className="rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
               >
                 Cancel
               </button>

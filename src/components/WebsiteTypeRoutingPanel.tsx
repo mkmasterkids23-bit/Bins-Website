@@ -112,24 +112,24 @@ export const WebsiteTypeRoutingPanel: React.FC = () => {
     }
   };
   return (
-    <div id="routing-rules-panel" className="scroll-mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+    <div id="routing-rules-panel" className="scroll-mt-6 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xs">
       {toast && (
-        <div className="border-b border-emerald-100 bg-emerald-50 px-4 py-2 text-[11px] font-semibold text-emerald-700">{toast}</div>
+        <div className="border-b border-emerald-100 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-2 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">{toast}</div>
       )}
-      <div className="flex flex-col gap-3 border-b border-slate-200 bg-slate-50/50 px-4 py-3.5 sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex flex-col gap-3 border-b border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/30 px-4 py-3.5 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-            <Route className="h-4 w-4 text-indigo-600" />
+          <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+            <Route className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
             Website Type → Staff Routing
-            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-800">Admin locked in</span>
+            <span className="rounded bg-amber-100 dark:bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-800 dark:text-amber-200">Admin locked in</span>
           </h2>
-          <p className="mt-1 max-w-3xl text-[11px] leading-relaxed text-slate-500">
+          <p className="mt-1 max-w-3xl text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
             Decide which live staff members build each website type. The admin is required on
             every type and cannot be unticked. New hires appear automatically.
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <button type="button" onClick={fetchRouting} disabled={routingLoading || routingSaving} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50">
+          <button type="button" onClick={fetchRouting} disabled={routingLoading || routingSaving} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50">
             <RefreshCw className={`h-3.5 w-3.5 ${routingLoading ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
           </button>
@@ -140,7 +140,7 @@ export const WebsiteTypeRoutingPanel: React.FC = () => {
         </div>
       </div>
       {routingError && (
-        <div className="flex items-center gap-2 border-b border-rose-100 bg-rose-50 px-4 py-2 text-[11px] font-semibold text-rose-700">
+        <div className="flex items-center gap-2 border-b border-rose-100 bg-rose-50 dark:bg-rose-500/10 px-4 py-2 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
           <AlertTriangle className="h-3.5 w-3.5" />
           <span>{routingError}</span>
         </div>
@@ -150,13 +150,13 @@ export const WebsiteTypeRoutingPanel: React.FC = () => {
           <div className="h-6 w-6 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent" />
         </div>
       ) : routingEmployees.length === 0 ? (
-        <div className="px-4 py-10 text-center text-xs text-slate-400">No employees yet. Create an employee account first.</div>
+        <div className="px-4 py-10 text-center text-xs text-slate-400 dark:text-slate-500">No employees yet. Create an employee account first.</div>
       ) : routingTypes.length === 0 ? (
-        <div className="px-4 py-10 text-center text-xs text-slate-400">No website types configured.</div>
+        <div className="px-4 py-10 text-center text-xs text-slate-400 dark:text-slate-500">No website types configured.</div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-slate-600" id="routing-matrix-table">
-            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+          <table className="w-full text-left text-xs text-slate-600 dark:text-slate-300" id="routing-matrix-table">
+            <thead className="border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               <tr>
                 <th className="py-3 px-4">Website Type</th>
                 {routingEmployees.map((emp) => {
@@ -173,24 +173,24 @@ export const WebsiteTypeRoutingPanel: React.FC = () => {
                 <th className="px-4 py-3 text-right">Assigned</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {routingTypes.map((type) => {
                 const picked = routingDraft[type.id] || [];
                 return (
                   <tr key={type.id} className={type.enabled ? 'hover:bg-slate-50/70' : 'bg-slate-50/60'}>
-                    <td className="py-3 px-4"><span className="font-semibold text-slate-900">{type.label}</span></td>
+                    <td className="py-3 px-4"><span className="font-semibold text-slate-900 dark:text-white">{type.label}</span></td>
                     {routingEmployees.map((emp) => {
                       const on = picked.includes(emp.id);
                       const locked = routingAdminIds.includes(emp.id);
                       return (
                         <td key={emp.id} className="px-3 py-3 text-center">
-                          <button type="button" aria-pressed={on} disabled={locked} onClick={() => toggleRouting(type.id, emp.id)} className={`inline-flex h-6 w-6 items-center justify-center rounded-md border ${on ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-300 bg-white text-transparent hover:border-indigo-400'} ${locked ? 'cursor-not-allowed' : ''}`}>
+                          <button type="button" aria-pressed={on} disabled={locked} onClick={() => toggleRouting(type.id, emp.id)} className={`inline-flex h-6 w-6 items-center justify-center rounded-md border ${on ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-300 bg-white dark:bg-slate-900 text-transparent hover:border-indigo-400'} ${locked ? 'cursor-not-allowed' : ''}`}>
                             <Check className="h-3.5 w-3.5" />
                           </button>
                         </td>
                       );
                     })}
-                    <td className="px-4 py-3 text-right text-[11px] font-semibold text-slate-500">{picked.length} staff</td>
+                    <td className="px-4 py-3 text-right text-[11px] font-semibold text-slate-500 dark:text-slate-400">{picked.length} staff</td>
                   </tr>
                 );
               })}

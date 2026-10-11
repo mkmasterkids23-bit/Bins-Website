@@ -53,6 +53,8 @@ export interface Lead {
   assigned_to: number | null;
   assigned_to_name?: string | null;
   assigned_to_email?: string | null;
+  /** Admin-picked flag: this lead is being actively worked on (Final Leads). */
+  is_final?: number | boolean | null;
   /** Comma-joined snapshot of the website types the client selected (list rows). */
   website_requirements?: string | null;
   created_at: string;

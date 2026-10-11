@@ -34,7 +34,9 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { Lead, LeadStatus, LeadRegion, User as UserType } from '../types';
+import { useStaffDirectory } from '../hooks/useStaffDirectory';
+import { subscribeDataChanged, scopeMatches, broadcastDataChanged } from '../utils/liveSync';
+import { Lead, LeadStatus, LeadRegion } from '../types';
 import { AIDraftEmailModal } from '../components/AIDraftEmailModal';
 
 interface ClientDatabasePageProps {
@@ -77,7 +79,9 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
 
   // Data state
   const [leads, setLeads] = useState<Lead[]>([]);
-  const [employees, setEmployees] = useState<UserType[]>([]);
+  // Live staff directory: assignment dropdowns + rep filter always mirror the
+  // DB — new hires appear, deleted staff vanish — via the `staff` broadcast.
+  const { staff: employees } = useStaffDirectory();
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -162,20 +166,13 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
   const fetchData = async () => {
     try {
       setIsRefreshing(true);
-      const [leadsRes, usersRes] = await Promise.all([
-        authFetch('/api/leads'),
-        isAdmin ? authFetch('/api/users') : Promise.resolve(null),
-      ]);
+      const leadsRes = await authFetch('/api/leads');
 
       if (leadsRes.ok) {
         const data = await leadsRes.json();
         setLeads(data.leads || []);
       }
 
-      if (usersRes && usersRes.ok) {
-        const data = await usersRes.json();
-        setEmployees(data.users || []);
-      }
     } catch (err) {
       console.error('Failed to load database records:', err);
       showToast('Error querying client database.');
@@ -188,6 +185,24 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
   useEffect(() => {
     fetchData();
   }, []);
+
+  useEffect(
+    () =>
+      subscribeDataChanged((scope) => {
+        if (scopeMatches(scope, ['leads', 'staff'])) fetchData();
+      }),
+    [authFetch]
+  );
+
+  useEffect(() => {
+    if (
+      repFilter !== 'all' &&
+      repFilter !== 'unassigned' &&
+      !employees.some((employee) => String(employee.id) === repFilter)
+    ) {
+      setRepFilter('all');
+    }
+  }, [employees, repFilter]);
 
   // Filtered & Sorted Records
   const processedLeads = useMemo(() => {
@@ -344,6 +359,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
         setSelectedRowIds([]);
         setShowBulkTaskModal(false);
         fetchData();
+        if (params.assigned_to !== undefined) broadcastDataChanged('leads');
       } else {
         const err = await res.json();
         showToast(err.error || 'Failed to apply bulk update');
@@ -455,6 +471,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
           prev.map((l) => (l.id === leadId ? { ...l, status: newStatus } : l))
         );
         showToast(`Record #CLI-${String(leadId).padStart(3, '0')} stage updated to "${newStatus}"`);
+        broadcastDataChanged('leads');
       } else {
         showToast('Failed to update stage.');
       }
@@ -500,6 +517,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
           message: '',
         });
         fetchData();
+        broadcastDataChanged('leads');
       } else {
         const err = await res.json();
         showToast('Failed to insert record: ' + (err.error || 'Server error'));
@@ -541,6 +559,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
         showToast(`Record #CLI-${String(editLead.id).padStart(3, '0')} updated successfully.`);
         setEditLead(null);
         fetchData();
+        broadcastDataChanged('leads');
       } else {
         const err = await res.json();
         showToast('Error updating record: ' + (err.error || 'Check permissions'));
@@ -556,45 +575,45 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
   const getStagePill = (status: LeadStatus) => {
     switch (status) {
       case 'New':
-        return 'bg-blue-50 text-blue-700 border-blue-200';
+        return 'bg-blue-50 text-blue-700 dark:text-blue-300 border-blue-200';
       case 'Contacted':
-        return 'bg-indigo-50 text-indigo-700 border-indigo-200';
+        return 'bg-indigo-50 text-indigo-700 dark:text-indigo-300 border-indigo-200';
       case 'Demo Scheduled':
-        return 'bg-amber-50 text-amber-700 border-amber-200';
+        return 'bg-amber-50 text-amber-700 dark:text-amber-300 border-amber-200';
       case 'Negotiation':
-        return 'bg-purple-50 text-purple-700 border-purple-200';
+        return 'bg-purple-50 text-purple-700 dark:text-purple-300 border-purple-200';
       case 'Closed Won':
-        return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+        return 'bg-emerald-50 text-emerald-700 dark:text-emerald-300 border-emerald-200';
       case 'Closed Lost':
-        return 'bg-rose-50 text-rose-700 border-rose-200';
+        return 'bg-rose-50 text-rose-700 dark:text-rose-300 border-rose-200';
       default:
-        return 'bg-slate-50 text-slate-700 border-slate-200';
+        return 'bg-slate-50 text-slate-700 dark:text-slate-200 border-slate-200';
     }
   };
 
   const getPriorityBadge = (priority?: string) => {
     switch (priority) {
       case 'High':
-        return 'bg-rose-50 text-rose-700 border-rose-200 font-semibold';
+        return 'bg-rose-50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/30 font-semibold';
       case 'Medium':
-        return 'bg-amber-50 text-amber-700 border-amber-200';
+        return 'bg-amber-50 text-amber-700 dark:text-amber-300 border-amber-200';
       case 'Low':
-        return 'bg-slate-100 text-slate-600 border-slate-200';
+        return 'bg-slate-100 text-slate-600 dark:text-slate-300 border-slate-200';
       default:
-        return 'bg-slate-100 text-slate-600 border-slate-200';
+        return 'bg-slate-100 text-slate-600 dark:text-slate-300 border-slate-200';
     }
   };
 
   const getRiskBadge = (risk?: string) => {
     switch (risk) {
       case 'High':
-        return 'bg-rose-50 text-rose-700 border-rose-200';
+        return 'bg-rose-50 text-rose-700 dark:text-rose-300 border-rose-200';
       case 'Medium':
-        return 'bg-amber-50 text-amber-700 border-amber-200';
+        return 'bg-amber-50 text-amber-700 dark:text-amber-300 border-amber-200';
       case 'Low':
-        return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+        return 'bg-emerald-50 text-emerald-700 dark:text-emerald-300 border-emerald-200';
       default:
-        return 'bg-slate-50 text-slate-600 border-slate-200';
+        return 'bg-slate-50 text-slate-600 dark:text-slate-300 border-slate-200';
     }
   };
 
@@ -613,7 +632,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
       )}
 
       {/* Top Banner / Title Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-2xl bg-white p-5 sm:p-6 shadow-xs border border-slate-200">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-2xl bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-xs border border-slate-200 dark:border-slate-700">
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
@@ -621,15 +640,15 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-xl font-bold tracking-tight text-slate-900">
+                <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
                   Client Database & Master Registry
                 </h1>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 border border-emerald-200">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 dark:bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
                   Live SQL Table
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Full-fidelity relational grid of all client accounts, commercial parameters, original inquiry payloads, and rep assignments.
               </p>
             </div>
@@ -641,28 +660,28 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
           <button
             onClick={fetchData}
             disabled={isRefreshing}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:border-slate-300 transition-colors shadow-2xs disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-600 transition-colors shadow-2xs disabled:opacity-50"
             title="Refresh database query"
           >
-            <RefreshCw className={`h-3.5 w-3.5 text-slate-500 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 text-slate-500 dark:text-slate-400 ${isRefreshing ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
           </button>
 
           <button
             onClick={exportToCSV}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:border-slate-300 transition-colors shadow-2xs"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-600 transition-colors shadow-2xs"
             title="Export full client database to CSV file"
           >
-            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
             <span>Export CSV</span>
           </button>
 
           <button
             onClick={exportToJSON}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:border-slate-300 transition-colors shadow-2xs"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-600 transition-colors shadow-2xs"
             title="Export raw client documents as JSON"
           >
-            <FileCode className="h-3.5 w-3.5 text-indigo-600" />
+            <FileCode className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
             <span>Export JSON</span>
           </button>
 
@@ -679,55 +698,55 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
 
       {/* Aggregate KPI Summary Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 text-[11px] font-semibold uppercase tracking-wider">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3.5 shadow-2xs">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-[11px] font-semibold uppercase tracking-wider">
             <span>Total Client Records</span>
-            <Database className="h-3.5 w-3.5 text-indigo-500" />
+            <Database className="h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" />
           </div>
           <div className="mt-1 flex items-baseline gap-2">
-            <span className="text-xl font-bold font-mono text-slate-900">
+            <span className="text-xl font-bold font-mono text-slate-900 dark:text-white">
               {processedLeads.length}
             </span>
-            <span className="text-[11px] text-slate-400">
+            <span className="text-[11px] text-slate-400 dark:text-slate-500">
               of {leads.length} in db
             </span>
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 text-[11px] font-semibold uppercase tracking-wider">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3.5 shadow-2xs">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-[11px] font-semibold uppercase tracking-wider">
             <span>Gross Pipeline Value</span>
-            <DollarSign className="h-3.5 w-3.5 text-emerald-500" />
+            <DollarSign className="h-3.5 w-3.5 text-emerald-500 dark:text-emerald-400" />
           </div>
           <div className="mt-1">
-            <span className="text-xl font-bold font-mono text-emerald-700">
+            <span className="text-xl font-bold font-mono text-emerald-700 dark:text-emerald-300">
               ${totalGrossValue.toLocaleString()}
             </span>
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 text-[11px] font-semibold uppercase tracking-wider">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3.5 shadow-2xs">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-[11px] font-semibold uppercase tracking-wider">
             <span>Weighted Forecast</span>
-            <Layers className="h-3.5 w-3.5 text-purple-500" />
+            <Layers className="h-3.5 w-3.5 text-purple-500 dark:text-purple-400" />
           </div>
           <div className="mt-1">
-            <span className="text-xl font-bold font-mono text-purple-700">
+            <span className="text-xl font-bold font-mono text-purple-700 dark:text-purple-300">
               ${Math.round(totalWeightedValue).toLocaleString()}
             </span>
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 text-[11px] font-semibold uppercase tracking-wider">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3.5 shadow-2xs">
+          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-[11px] font-semibold uppercase tracking-wider">
             <span>Average Win Probability</span>
-            <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+            <Sparkles className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
           </div>
           <div className="mt-1 flex items-center gap-2">
-            <span className="text-xl font-bold font-mono text-amber-700">
+            <span className="text-xl font-bold font-mono text-amber-700 dark:text-amber-300">
               {avgWinProbability}%
             </span>
-            <div className="flex-1 h-2 rounded-full bg-slate-100 overflow-hidden">
+            <div className="flex-1 h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
               <div
                 className="h-full bg-amber-500 rounded-full transition-all"
                 style={{ width: `${avgWinProbability}%` }}
@@ -738,23 +757,23 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
       </div>
 
       {/* Query Bar, Search, Filters & Table Toolbar */}
-      <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs space-y-3">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3.5 shadow-xs space-y-3">
         {/* Row 1: Search and High-Level Views */}
         <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
           {/* Universal Search Bar */}
           <div className="relative flex-1">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400 dark:text-slate-500" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search across all client details (name, email, phone, company, inquiry text, region, rep)..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/60 pl-9 pr-8 py-2 text-xs text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-hidden transition-colors"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40 pl-9 pr-8 py-2 text-xs text-slate-900 dark:text-white focus:border-indigo-500 focus:bg-white focus:outline-hidden transition-colors"
             />
             {searchQuery && (
               <button
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
+                className="absolute right-2.5 top-2.5 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -764,11 +783,11 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
           {/* Density Controls & Column Selector */}
           <div className="flex items-center gap-2 shrink-0">
             {/* Density Selector */}
-            <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs text-slate-600">
+            <div className="flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 p-0.5 text-xs text-slate-600 dark:text-slate-300">
               <button
                 onClick={() => setDensity('compact')}
                 className={`rounded px-2 py-1 font-medium transition-colors ${
-                  density === 'compact' ? 'bg-white font-bold text-indigo-700 shadow-2xs' : 'hover:text-slate-900'
+                  density === 'compact' ? 'bg-white font-bold text-indigo-700 dark:text-indigo-300 shadow-2xs' : 'hover:text-slate-900'
                 }`}
                 title="Compact density for maximum visible client rows"
               >
@@ -777,7 +796,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
               <button
                 onClick={() => setDensity('comfortable')}
                 className={`rounded px-2 py-1 font-medium transition-colors ${
-                  density === 'comfortable' ? 'bg-white font-bold text-indigo-700 shadow-2xs' : 'hover:text-slate-900'
+                  density === 'comfortable' ? 'bg-white font-bold text-indigo-700 dark:text-indigo-300 shadow-2xs' : 'hover:text-slate-900'
                 }`}
                 title="Comfortable density"
               >
@@ -786,7 +805,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
               <button
                 onClick={() => setDensity('spacious')}
                 className={`rounded px-2 py-1 font-medium transition-colors ${
-                  density === 'spacious' ? 'bg-white font-bold text-indigo-700 shadow-2xs' : 'hover:text-slate-900'
+                  density === 'spacious' ? 'bg-white font-bold text-indigo-700 dark:text-indigo-300 shadow-2xs' : 'hover:text-slate-900'
                 }`}
                 title="Spacious density"
               >
@@ -798,17 +817,17 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
             <div className="relative">
               <button
                 onClick={() => setShowColumnPicker(!showColumnPicker)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
               >
-                <SlidersHorizontal className="h-3.5 w-3.5 text-slate-500" />
+                <SlidersHorizontal className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
                 <span>Columns ({Object.values(visibleColumns).filter(Boolean).length})</span>
-                <ChevronDown className="h-3 w-3 text-slate-400" />
+                <ChevronDown className="h-3 w-3 text-slate-400 dark:text-slate-500" />
               </button>
 
               {showColumnPicker && (
-                <div className="absolute right-0 mt-1.5 w-60 rounded-xl border border-slate-200 bg-white p-2 shadow-xl z-30 animate-in fade-in duration-100 max-h-80 overflow-y-auto">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-1.5 mb-1 px-1">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                <div className="absolute right-0 mt-1.5 w-60 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 shadow-xl z-30 animate-in fade-in duration-100 max-h-80 overflow-y-auto">
+                  <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800/60 pb-1.5 mb-1 px-1">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                       Toggle Fields
                     </span>
                     <button
@@ -817,7 +836,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                         ALL_COLUMNS.forEach((c) => (allOn[c.id] = true));
                         setVisibleColumns(allOn);
                       }}
-                      className="text-[10px] text-indigo-600 hover:underline font-semibold"
+                      className="text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline font-semibold"
                     >
                       Show All
                     </button>
@@ -826,9 +845,9 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                     {ALL_COLUMNS.map((col) => (
                       <label
                         key={col.id}
-                        className="flex items-center justify-between rounded-md px-2 py-1 text-xs hover:bg-slate-50 cursor-pointer"
+                        className="flex items-center justify-between rounded-md px-2 py-1 text-xs hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                       >
-                        <span className="text-slate-700 font-medium">{col.label}</span>
+                        <span className="text-slate-700 dark:text-slate-200 font-medium">{col.label}</span>
                         <input
                           type="checkbox"
                           checked={!!visibleColumns[col.id]}
@@ -838,7 +857,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                               [col.id]: e.target.checked,
                             }))
                           }
-                          className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 h-3.5 w-3.5"
+                          className="rounded border-slate-300 dark:border-slate-600 text-indigo-600 dark:text-indigo-400 focus:ring-indigo-500 h-3.5 w-3.5"
                         />
                       </label>
                     ))}
@@ -851,7 +870,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
 
         {/* Row 2: SQL Filter Predicates */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs flex-wrap">
-          <div className="flex items-center gap-1.5 text-slate-400 font-semibold text-[11px] uppercase tracking-wider shrink-0 pr-1">
+          <div className="flex items-center gap-1.5 text-slate-400 dark:text-slate-500 font-semibold text-[11px] uppercase tracking-wider shrink-0 pr-1">
             <Filter className="h-3 w-3" />
             <span>Filters:</span>
           </div>
@@ -860,7 +879,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
           <select
             value={stageFilter}
             onChange={(e) => setStageFilter(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 focus:border-indigo-500 focus:outline-hidden"
+            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs text-slate-700 dark:text-slate-200 focus:border-indigo-500 focus:outline-hidden"
           >
             <option value="all">Stage: All Stages</option>
             <option value="New">Stage: New</option>
@@ -875,7 +894,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
           <select
             value={priorityFilter}
             onChange={(e) => setPriorityFilter(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 focus:border-indigo-500 focus:outline-hidden"
+            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs text-slate-700 dark:text-slate-200 focus:border-indigo-500 focus:outline-hidden"
           >
             <option value="all">Priority: All</option>
             <option value="High">Priority: High</option>
@@ -887,7 +906,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
           <select
             value={regionFilter}
             onChange={(e) => setRegionFilter(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 focus:border-indigo-500 focus:outline-hidden"
+            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs text-slate-700 dark:text-slate-200 focus:border-indigo-500 focus:outline-hidden"
           >
             <option value="all">Region: All</option>
             <option value="West">Region: West</option>
@@ -902,7 +921,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
             <select
               value={repFilter}
               onChange={(e) => setRepFilter(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 focus:border-indigo-500 focus:outline-hidden"
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs text-slate-700 dark:text-slate-200 focus:border-indigo-500 focus:outline-hidden"
             >
               <option value="all">Owner: All Reps</option>
               <option value="unassigned">Owner: Unassigned</option>
@@ -918,7 +937,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
           <select
             value={riskFilter}
             onChange={(e) => setRiskFilter(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 focus:border-indigo-500 focus:outline-hidden"
+            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs text-slate-700 dark:text-slate-200 focus:border-indigo-500 focus:outline-hidden"
           >
             <option value="all">Risk: All Risk</option>
             <option value="Low">Risk: Low</option>
@@ -942,7 +961,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                 setRiskFilter('all');
                 setSearchQuery('');
               }}
-              className="rounded-lg px-2 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors"
+              className="rounded-lg px-2 py-1 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
             >
               Reset filters
             </button>
@@ -977,12 +996,12 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
       )}
 
       {/* Main Relational Database Table Container */}
-      <div className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xs overflow-hidden">
         <div className="overflow-x-auto max-w-full">
           <table className="w-full text-left border-collapse">
             {/* Table Header */}
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50/90 text-[11px] font-bold uppercase tracking-wider text-slate-500 select-none">
+              <tr className="border-b border-slate-200 dark:border-slate-700 bg-slate-50/90 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 select-none">
                 {/* Select All Checkbox */}
                 <th className="py-2.5 px-3 w-10 text-center border-r border-slate-200/60">
                   <input
@@ -992,7 +1011,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                       selectedRowIds.length === processedLeads.length
                     }
                     onChange={handleSelectAll}
-                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 h-3.5 w-3.5"
+                    className="rounded border-slate-300 dark:border-slate-600 text-indigo-600 dark:text-indigo-400 focus:ring-indigo-500 h-3.5 w-3.5"
                   />
                 </th>
 
@@ -1000,11 +1019,11 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                 {visibleColumns['id'] && (
                   <th
                     onClick={() => handleSort('id')}
-                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 transition-colors border-r border-slate-200/60 whitespace-nowrap"
+                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors border-r border-slate-200/60 whitespace-nowrap"
                   >
                     <div className="flex items-center gap-1.5">
                       <span># Record ID</span>
-                      <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                      <ArrowUpDown className="h-3 w-3 text-slate-400 dark:text-slate-500" />
                     </div>
                   </th>
                 )}
@@ -1013,11 +1032,11 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                 {visibleColumns['name'] && (
                   <th
                     onClick={() => handleSort('name')}
-                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 transition-colors border-r border-slate-200/60 whitespace-nowrap"
+                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors border-r border-slate-200/60 whitespace-nowrap"
                   >
                     <div className="flex items-center gap-1.5">
                       <span>Client / Contact</span>
-                      <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                      <ArrowUpDown className="h-3 w-3 text-slate-400 dark:text-slate-500" />
                     </div>
                   </th>
                 )}
@@ -1026,11 +1045,11 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                 {visibleColumns['company'] && (
                   <th
                     onClick={() => handleSort('company')}
-                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 transition-colors border-r border-slate-200/60 whitespace-nowrap"
+                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors border-r border-slate-200/60 whitespace-nowrap"
                   >
                     <div className="flex items-center gap-1.5">
                       <span>Company / Account</span>
-                      <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                      <ArrowUpDown className="h-3 w-3 text-slate-400 dark:text-slate-500" />
                     </div>
                   </th>
                 )}
@@ -1039,11 +1058,11 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                 {visibleColumns['email'] && (
                   <th
                     onClick={() => handleSort('email')}
-                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 transition-colors border-r border-slate-200/60 whitespace-nowrap"
+                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors border-r border-slate-200/60 whitespace-nowrap"
                   >
                     <div className="flex items-center gap-1.5">
                       <span>Email Address</span>
-                      <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                      <ArrowUpDown className="h-3 w-3 text-slate-400 dark:text-slate-500" />
                     </div>
                   </th>
                 )}
@@ -1059,11 +1078,11 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                 {visibleColumns['status'] && (
                   <th
                     onClick={() => handleSort('status')}
-                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 transition-colors border-r border-slate-200/60 whitespace-nowrap"
+                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors border-r border-slate-200/60 whitespace-nowrap"
                   >
                     <div className="flex items-center gap-1.5">
                       <span>Stage</span>
-                      <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                      <ArrowUpDown className="h-3 w-3 text-slate-400 dark:text-slate-500" />
                     </div>
                   </th>
                 )}
@@ -1072,11 +1091,11 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                 {visibleColumns['priority'] && (
                   <th
                     onClick={() => handleSort('priority')}
-                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 transition-colors border-r border-slate-200/60 whitespace-nowrap"
+                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors border-r border-slate-200/60 whitespace-nowrap"
                   >
                     <div className="flex items-center gap-1.5">
                       <span>Priority</span>
-                      <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                      <ArrowUpDown className="h-3 w-3 text-slate-400 dark:text-slate-500" />
                     </div>
                   </th>
                 )}
@@ -1085,11 +1104,11 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                 {visibleColumns['estimated_value'] && (
                   <th
                     onClick={() => handleSort('estimated_value')}
-                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 transition-colors border-r border-slate-200/60 whitespace-nowrap text-right"
+                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors border-r border-slate-200/60 whitespace-nowrap text-right"
                   >
                     <div className="flex items-center justify-end gap-1.5">
                       <span>Deal Value ($)</span>
-                      <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                      <ArrowUpDown className="h-3 w-3 text-slate-400 dark:text-slate-500" />
                     </div>
                   </th>
                 )}
@@ -1098,11 +1117,11 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                 {visibleColumns['probability'] && (
                   <th
                     onClick={() => handleSort('probability')}
-                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 transition-colors border-r border-slate-200/60 whitespace-nowrap"
+                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors border-r border-slate-200/60 whitespace-nowrap"
                   >
                     <div className="flex items-center gap-1.5">
                       <span>Probability</span>
-                      <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                      <ArrowUpDown className="h-3 w-3 text-slate-400 dark:text-slate-500" />
                     </div>
                   </th>
                 )}
@@ -1111,11 +1130,11 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                 {visibleColumns['expected_close_date'] && (
                   <th
                     onClick={() => handleSort('expected_close_date')}
-                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 transition-colors border-r border-slate-200/60 whitespace-nowrap"
+                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors border-r border-slate-200/60 whitespace-nowrap"
                   >
                     <div className="flex items-center gap-1.5">
                       <span>Close Date</span>
-                      <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                      <ArrowUpDown className="h-3 w-3 text-slate-400 dark:text-slate-500" />
                     </div>
                   </th>
                 )}
@@ -1124,11 +1143,11 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                 {visibleColumns['region'] && (
                   <th
                     onClick={() => handleSort('region')}
-                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 transition-colors border-r border-slate-200/60 whitespace-nowrap"
+                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors border-r border-slate-200/60 whitespace-nowrap"
                   >
                     <div className="flex items-center gap-1.5">
                       <span>Region</span>
-                      <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                      <ArrowUpDown className="h-3 w-3 text-slate-400 dark:text-slate-500" />
                     </div>
                   </th>
                 )}
@@ -1144,11 +1163,11 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                 {visibleColumns['assigned_to_name'] && (
                   <th
                     onClick={() => handleSort('assigned_to_name')}
-                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 transition-colors border-r border-slate-200/60 whitespace-nowrap"
+                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors border-r border-slate-200/60 whitespace-nowrap"
                   >
                     <div className="flex items-center gap-1.5">
                       <span>Owner / Rep</span>
-                      <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                      <ArrowUpDown className="h-3 w-3 text-slate-400 dark:text-slate-500" />
                     </div>
                   </th>
                 )}
@@ -1157,11 +1176,11 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                 {visibleColumns['risk_level'] && (
                   <th
                     onClick={() => handleSort('risk_level')}
-                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 transition-colors border-r border-slate-200/60 whitespace-nowrap"
+                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors border-r border-slate-200/60 whitespace-nowrap"
                   >
                     <div className="flex items-center gap-1.5">
                       <span>AI Health / Risk</span>
-                      <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                      <ArrowUpDown className="h-3 w-3 text-slate-400 dark:text-slate-500" />
                     </div>
                   </th>
                 )}
@@ -1170,11 +1189,11 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                 {visibleColumns['activity_metrics'] && (
                   <th
                     onClick={() => handleSort('activity_metrics')}
-                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 transition-colors border-r border-slate-200/60 whitespace-nowrap"
+                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors border-r border-slate-200/60 whitespace-nowrap"
                   >
                     <div className="flex items-center gap-1.5">
                       <span>Activity Log</span>
-                      <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                      <ArrowUpDown className="h-3 w-3 text-slate-400 dark:text-slate-500" />
                     </div>
                   </th>
                 )}
@@ -1190,18 +1209,18 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                 {visibleColumns['created_at'] && (
                   <th
                     onClick={() => handleSort('created_at')}
-                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 transition-colors border-r border-slate-200/60 whitespace-nowrap"
+                    className="py-2.5 px-3.5 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors border-r border-slate-200/60 whitespace-nowrap"
                   >
                     <div className="flex items-center gap-1.5">
                       <span>Created</span>
-                      <ArrowUpDown className="h-3 w-3 text-slate-400" />
+                      <ArrowUpDown className="h-3 w-3 text-slate-400 dark:text-slate-500" />
                     </div>
                   </th>
                 )}
 
                 {/* Row Actions */}
                 {visibleColumns['actions'] && (
-                  <th className="py-2.5 px-3.5 sticky right-0 bg-slate-50 text-center whitespace-nowrap">
+                  <th className="py-2.5 px-3.5 sticky right-0 bg-slate-50 dark:bg-slate-800/50 text-center whitespace-nowrap">
                     <span>Actions</span>
                   </th>
                 )}
@@ -1209,23 +1228,23 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
             </thead>
 
             {/* Table Body */}
-            <tbody className="divide-y divide-slate-100 font-sans">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-sans">
               {loading ? (
                 <tr>
-                  <td colSpan={ALL_COLUMNS.length + 1} className="py-12 text-center text-slate-500">
+                  <td colSpan={ALL_COLUMNS.length + 1} className="py-12 text-center text-slate-500 dark:text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-2">
-                      <Loader2 className="h-6 w-6 animate-spin text-indigo-600" />
+                      <Loader2 className="h-6 w-6 animate-spin text-indigo-600 dark:text-indigo-400" />
                       <span className="text-xs font-semibold">Executing client database query...</span>
                     </div>
                   </td>
                 </tr>
               ) : processedLeads.length === 0 ? (
                 <tr>
-                  <td colSpan={ALL_COLUMNS.length + 1} className="py-12 text-center text-slate-500">
+                  <td colSpan={ALL_COLUMNS.length + 1} className="py-12 text-center text-slate-500 dark:text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <Database className="h-8 w-8 text-slate-300" />
-                      <p className="text-sm font-semibold text-slate-700">No client records match the current query</p>
-                      <p className="text-xs text-slate-400">Try adjusting your search criteria or resetting filters</p>
+                      <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">No client records match the current query</p>
+                      <p className="text-xs text-slate-400 dark:text-slate-500">Try adjusting your search criteria or resetting filters</p>
                     </div>
                   </td>
                 </tr>
@@ -1241,21 +1260,21 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                       }`}
                     >
                       {/* Checkbox */}
-                      <td className={`${densityPadding} text-center border-r border-slate-100`}>
+                      <td className={`${densityPadding} text-center border-r border-slate-100 dark:border-slate-800/60`}>
                         <input
                           type="checkbox"
                           checked={isSelected}
                           onChange={() => handleSelectRow(lead.id)}
-                          className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 h-3.5 w-3.5"
+                          className="rounded border-slate-300 dark:border-slate-600 text-indigo-600 dark:text-indigo-400 focus:ring-indigo-500 h-3.5 w-3.5"
                         />
                       </td>
 
                       {/* Record ID */}
                       {visibleColumns['id'] && (
-                        <td className={`${densityPadding} border-r border-slate-100 whitespace-nowrap`}>
+                        <td className={`${densityPadding} border-r border-slate-100 dark:border-slate-800/60 whitespace-nowrap`}>
                           <button
                             onClick={() => setInspectLead(lead)}
-                            className="font-mono text-[11px] font-bold text-indigo-600 hover:underline flex items-center gap-1"
+                            className="font-mono text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1"
                             title="Inspect database row details"
                           >
                             <span>#CLI-{String(lead.id).padStart(3, '0')}</span>
@@ -1265,14 +1284,14 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
 
                       {/* Client Name */}
                       {visibleColumns['name'] && (
-                        <td className={`${densityPadding} border-r border-slate-100 whitespace-nowrap`}>
+                        <td className={`${densityPadding} border-r border-slate-100 dark:border-slate-800/60 whitespace-nowrap`}>
                           <div className="flex items-center gap-2">
-                            <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-bold">
+                            <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-100 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold">
                               {lead.name.charAt(0).toUpperCase()}
                             </div>
                             <button
                               onClick={() => setInspectLead(lead)}
-                              className="font-semibold text-slate-900 hover:text-indigo-600 text-left truncate max-w-[160px]"
+                              className="font-semibold text-slate-900 dark:text-white hover:text-indigo-600 dark:hover:text-indigo-400 text-left truncate max-w-[160px]"
                               title={`Inspect ${lead.name}`}
                             >
                               {lead.name}
@@ -1283,9 +1302,9 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
 
                       {/* Company */}
                       {visibleColumns['company'] && (
-                        <td className={`${densityPadding} border-r border-slate-100 whitespace-nowrap`}>
-                          <div className="flex items-center gap-1.5 text-slate-800">
-                            <Building className="h-3 w-3 text-slate-400 shrink-0" />
+                        <td className={`${densityPadding} border-r border-slate-100 dark:border-slate-800/60 whitespace-nowrap`}>
+                          <div className="flex items-center gap-1.5 text-slate-800 dark:text-slate-100">
+                            <Building className="h-3 w-3 text-slate-400 dark:text-slate-500 shrink-0" />
                             <span className="font-medium truncate max-w-[150px]">
                               {lead.company_name_full || lead.company || '—'}
                             </span>
@@ -1295,22 +1314,22 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
 
                       {/* Email Address */}
                       {visibleColumns['email'] && (
-                        <td className={`${densityPadding} border-r border-slate-100 whitespace-nowrap`}>
+                        <td className={`${densityPadding} border-r border-slate-100 dark:border-slate-800/60 whitespace-nowrap`}>
                           <div className="flex items-center gap-1.5">
                             <a
                               href={`mailto:${lead.email}`}
-                              className="font-mono text-slate-700 hover:text-indigo-600 truncate max-w-[160px]"
+                              className="font-mono text-slate-700 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 truncate max-w-[160px]"
                               title={`Email ${lead.email}`}
                             >
                               {lead.email}
                             </a>
                             <button
                               onClick={() => handleCopy(lead.email, `email-${lead.id}`)}
-                              className="text-slate-400 hover:text-slate-600 p-0.5"
+                              className="text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 p-0.5"
                               title="Copy email to clipboard"
                             >
                               {copiedId === `email-${lead.id}` ? (
-                                <Check className="h-3 w-3 text-emerald-600" />
+                                <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
                               ) : (
                                 <Copy className="h-3 w-3" />
                               )}
@@ -1321,10 +1340,10 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
 
                       {/* Phone Number */}
                       {visibleColumns['phone'] && (
-                        <td className={`${densityPadding} border-r border-slate-100 whitespace-nowrap font-mono text-slate-600`}>
+                        <td className={`${densityPadding} border-r border-slate-100 dark:border-slate-800/60 whitespace-nowrap font-mono text-slate-600 dark:text-slate-300`}>
                           <div className="flex items-center gap-1">
-                            <Phone className="h-3 w-3 text-slate-400" />
-                            <a href={`tel:${lead.phone}`} className="hover:text-indigo-600">
+                            <Phone className="h-3 w-3 text-slate-400 dark:text-slate-500" />
+                            <a href={`tel:${lead.phone}`} className="hover:text-indigo-600 dark:hover:text-indigo-400">
                               {lead.phone}
                             </a>
                           </div>
@@ -1333,7 +1352,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
 
                       {/* Stage Dropdown / Pill */}
                       {visibleColumns['status'] && (
-                        <td className={`${densityPadding} border-r border-slate-100 whitespace-nowrap`}>
+                        <td className={`${densityPadding} border-r border-slate-100 dark:border-slate-800/60 whitespace-nowrap`}>
                           <select
                             value={lead.status}
                             onChange={(e) =>
@@ -1355,7 +1374,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
 
                       {/* Priority */}
                       {visibleColumns['priority'] && (
-                        <td className={`${densityPadding} border-r border-slate-100 whitespace-nowrap`}>
+                        <td className={`${densityPadding} border-r border-slate-100 dark:border-slate-800/60 whitespace-nowrap`}>
                           <span
                             className={`inline-block rounded-md px-2 py-0.5 text-[10px] uppercase tracking-wide border ${getPriorityBadge(
                               lead.priority
@@ -1368,19 +1387,19 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
 
                       {/* Deal Value ($) */}
                       {visibleColumns['estimated_value'] && (
-                        <td className={`${densityPadding} border-r border-slate-100 whitespace-nowrap text-right font-mono font-semibold text-slate-900`}>
+                        <td className={`${densityPadding} border-r border-slate-100 dark:border-slate-800/60 whitespace-nowrap text-right font-mono font-semibold text-slate-900 dark:text-white`}>
                           ${(lead.estimated_value || 0).toLocaleString()}
                         </td>
                       )}
 
                       {/* Win Probability (%) */}
                       {visibleColumns['probability'] && (
-                        <td className={`${densityPadding} border-r border-slate-100 whitespace-nowrap`}>
+                        <td className={`${densityPadding} border-r border-slate-100 dark:border-slate-800/60 whitespace-nowrap`}>
                           <div className="flex items-center gap-2">
-                            <span className="font-mono text-xs font-semibold text-slate-700 w-8">
+                            <span className="font-mono text-xs font-semibold text-slate-700 dark:text-slate-200 w-8">
                               {lead.probability ?? 50}%
                             </span>
-                            <div className="w-14 h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                            <div className="w-14 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                               <div
                                 className={`h-full rounded-full ${
                                   (lead.probability ?? 50) >= 70
@@ -1398,16 +1417,16 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
 
                       {/* Expected Close Date */}
                       {visibleColumns['expected_close_date'] && (
-                        <td className={`${densityPadding} border-r border-slate-100 whitespace-nowrap font-mono text-slate-600`}>
+                        <td className={`${densityPadding} border-r border-slate-100 dark:border-slate-800/60 whitespace-nowrap font-mono text-slate-600 dark:text-slate-300`}>
                           {lead.expected_close_date || '—'}
                         </td>
                       )}
 
                       {/* Region */}
                       {visibleColumns['region'] && (
-                        <td className={`${densityPadding} border-r border-slate-100 whitespace-nowrap`}>
-                          <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
-                            <MapPin className="h-3 w-3 text-slate-400" />
+                        <td className={`${densityPadding} border-r border-slate-100 dark:border-slate-800/60 whitespace-nowrap`}>
+                          <span className="inline-flex items-center gap-1 rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                            <MapPin className="h-3 w-3 text-slate-400 dark:text-slate-500" />
                             {lead.region}
                           </span>
                         </td>
@@ -1415,32 +1434,32 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
 
                       {/* Inbound Source */}
                       {visibleColumns['source'] && (
-                        <td className={`${densityPadding} border-r border-slate-100 whitespace-nowrap text-slate-600`}>
+                        <td className={`${densityPadding} border-r border-slate-100 dark:border-slate-800/60 whitespace-nowrap text-slate-600 dark:text-slate-300`}>
                           {lead.source}
                         </td>
                       )}
 
                       {/* Assigned Rep */}
                       {visibleColumns['assigned_to_name'] && (
-                        <td className={`${densityPadding} border-r border-slate-100 whitespace-nowrap`}>
+                        <td className={`${densityPadding} border-r border-slate-100 dark:border-slate-800/60 whitespace-nowrap`}>
                           {lead.assigned_to_name ? (
                             <div className="flex items-center gap-1.5">
-                              <div className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-200 text-[10px] font-bold text-slate-700">
+                              <div className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-200 dark:bg-slate-700 text-[10px] font-bold text-slate-700 dark:text-slate-200">
                                 {lead.assigned_to_name.charAt(0)}
                               </div>
-                              <span className="text-slate-800 font-medium">
+                              <span className="text-slate-800 dark:text-slate-100 font-medium">
                                 {lead.assigned_to_name}
                               </span>
                             </div>
                           ) : (
-                            <span className="text-slate-400 italic">Unassigned</span>
+                            <span className="text-slate-400 dark:text-slate-500 italic">Unassigned</span>
                           )}
                         </td>
                       )}
 
                       {/* Risk */}
                       {visibleColumns['risk_level'] && (
-                        <td className={`${densityPadding} border-r border-slate-100 whitespace-nowrap`}>
+                        <td className={`${densityPadding} border-r border-slate-100 dark:border-slate-800/60 whitespace-nowrap`}>
                           <span
                             className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold border ${getRiskBadge(
                               lead.risk_level
@@ -1462,8 +1481,8 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
 
                       {/* Activity Metrics */}
                       {visibleColumns['activity_metrics'] && (
-                        <td className={`${densityPadding} border-r border-slate-100 whitespace-nowrap`}>
-                          <div className="flex items-center gap-2 text-[11px] text-slate-600 font-mono">
+                        <td className={`${densityPadding} border-r border-slate-100 dark:border-slate-800/60 whitespace-nowrap`}>
+                          <div className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300 font-mono">
                             <span title={`${lead.notes_count || 0} interaction notes`}>
                               📝 {lead.notes_count || 0}
                             </span>
@@ -1479,19 +1498,19 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
 
                       {/* Client Inquiry Message */}
                       {visibleColumns['message'] && (
-                        <td className={`${densityPadding} border-r border-slate-100`}>
+                        <td className={`${densityPadding} border-r border-slate-100 dark:border-slate-800/60`}>
                           <p
-                            className="text-xs text-slate-600 truncate max-w-[240px]"
+                            className="text-xs text-slate-600 dark:text-slate-300 truncate max-w-[240px]"
                             title={lead.message || 'No inquiry text provided'}
                           >
-                            {lead.message || <span className="text-slate-400 italic">No notes</span>}
+                            {lead.message || <span className="text-slate-400 dark:text-slate-500 italic">No notes</span>}
                           </p>
                         </td>
                       )}
 
                       {/* Ingest Date */}
                       {visibleColumns['created_at'] && (
-                        <td className={`${densityPadding} border-r border-slate-100 whitespace-nowrap font-mono text-[11px] text-slate-500`}>
+                        <td className={`${densityPadding} border-r border-slate-100 dark:border-slate-800/60 whitespace-nowrap font-mono text-[11px] text-slate-500 dark:text-slate-400`}>
                           {new Date(lead.created_at).toLocaleDateString([], {
                             year: 'numeric',
                             month: 'short',
@@ -1507,7 +1526,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                             {/* Inspect */}
                             <button
                               onClick={() => setInspectLead(lead)}
-                              className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-indigo-600 transition-colors"
+                              className="rounded p-1 text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
                               title="Inspect Database Record"
                             >
                               <Eye className="h-3.5 w-3.5" />
@@ -1516,7 +1535,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                             {/* Email Client */}
                             <button
                               onClick={() => setEmailModalLead(lead)}
-                              className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-indigo-600 transition-colors"
+                              className="rounded p-1 text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
                               title={`Draft AI Email to ${lead.name}`}
                             >
                               <Mail className="h-3.5 w-3.5" />
@@ -1525,7 +1544,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                             {/* Quick Edit */}
                             <button
                               onClick={() => setEditLead(lead)}
-                              className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors"
+                              className="rounded p-1 text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
                               title="Edit Client Details"
                             >
                               <Edit className="h-3.5 w-3.5" />
@@ -1534,7 +1553,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                             {/* Jump to Lead Deal Page */}
                             <button
                               onClick={() => onNavigate('lead-detail', lead.id)}
-                              className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-indigo-600 transition-colors"
+                              className="rounded p-1 text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
                               title="Open Full Pipeline Workspace"
                             >
                               <ExternalLink className="h-3.5 w-3.5" />
@@ -1551,19 +1570,19 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
         </div>
 
         {/* Database Footer / Pagination Bar */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/90 px-4 py-3 text-xs text-slate-600">
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-slate-200 dark:border-slate-700 bg-slate-50/90 px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
           <div className="flex items-center gap-2">
-            <span className="font-mono text-[11px] font-semibold text-slate-700">
+            <span className="font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-200">
               Showing {processedLeads.length} of {leads.length} total client records
             </span>
             {selectedRowIds.length > 0 && (
-              <span className="text-[11px] text-indigo-600 font-semibold">
+              <span className="text-[11px] text-indigo-600 dark:text-indigo-400 font-semibold">
                 ({selectedRowIds.length} selected)
               </span>
             )}
           </div>
           <div className="flex items-center gap-3">
-            <span className="text-[11px] text-slate-400">
+            <span className="text-[11px] text-slate-400 dark:text-slate-500">
               Active SQL Engine: SQLite3 in-memory WAL with relational integrity
             </span>
           </div>
@@ -1580,7 +1599,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
             <span className="text-xs font-semibold whitespace-nowrap">Selected</span>
             <button
               onClick={() => setSelectedRowIds([])}
-              className="text-slate-400 hover:text-white text-xs ml-1"
+              className="text-slate-400 dark:text-slate-500 hover:text-white text-xs ml-1"
               title="Deselect all"
             >
               <X className="h-3.5 w-3.5" />
@@ -1590,7 +1609,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
           <div className="flex items-center gap-2 flex-wrap">
             {/* Bulk Stage */}
             <div className="flex items-center gap-1">
-              <span className="text-[11px] text-slate-400 font-medium">Stage:</span>
+              <span className="text-[11px] text-slate-400 dark:text-slate-500 font-medium">Stage:</span>
               <select
                 defaultValue=""
                 disabled={isBulkUpdating}
@@ -1615,7 +1634,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
             {/* Bulk Rep (Admin) */}
             {isAdmin && employees.length > 0 && (
               <div className="flex items-center gap-1">
-                <span className="text-[11px] text-slate-400 font-medium">Rep:</span>
+                <span className="text-[11px] text-slate-400 dark:text-slate-500 font-medium">Rep:</span>
                 <select
                   defaultValue=""
                   disabled={isBulkUpdating}
@@ -1641,7 +1660,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
 
             {/* Bulk Priority */}
             <div className="flex items-center gap-1">
-              <span className="text-[11px] text-slate-400 font-medium">Priority:</span>
+              <span className="text-[11px] text-slate-400 dark:text-slate-500 font-medium">Priority:</span>
               <select
                 defaultValue=""
                 disabled={isBulkUpdating}
@@ -1690,20 +1709,20 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
       {/* BULK TASK SCHEDULE MODAL */}
       {showBulkTaskModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95">
-            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-2xl border border-slate-200 dark:border-slate-700 space-y-4 animate-in fade-in zoom-in-95">
+            <div className="flex items-start justify-between border-b border-slate-100 dark:border-slate-800/60 pb-3">
               <div>
-                <div className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700">
+                <div className="inline-flex items-center gap-1 rounded-full bg-indigo-50 dark:bg-indigo-500/10 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
                   <Calendar className="h-3 w-3" />
                   <span>Bulk Task Scheduler</span>
                 </div>
-                <h3 className="mt-1 text-base font-bold text-slate-900">
+                <h3 className="mt-1 text-base font-bold text-slate-900 dark:text-white">
                   Schedule Task Across {selectedRowIds.length} Accounts
                 </h3>
               </div>
               <button
                 onClick={() => setShowBulkTaskModal(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                className="rounded-lg p-1 text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-600 dark:hover:text-slate-300"
               >
                 ✕
               </button>
@@ -1724,25 +1743,25 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
               className="space-y-4"
             >
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Task Description</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Task Description</label>
                 <input
                   type="text"
                   required
                   value={bulkTaskTitle}
                   onChange={(e) => setBulkTaskTitle(e.target.value)}
                   placeholder="e.g. Q3 Commercial Check-in & Review"
-                  className="w-full rounded-xl border border-slate-200 p-2 text-xs text-slate-800 focus:outline-none focus:border-indigo-500"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Due Date</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Due Date</label>
                 <input
                   type="date"
                   required
                   value={bulkTaskDueDate}
                   onChange={(e) => setBulkTaskDueDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 p-2 text-xs text-slate-800 focus:outline-none focus:border-indigo-500"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
                 />
               </div>
 
@@ -1750,7 +1769,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                 <button
                   type="button"
                   onClick={() => setShowBulkTaskModal(false)}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Cancel
                 </button>
@@ -1771,28 +1790,28 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
       {/* RECORD INSPECTOR SIDE DRAWER */}
       {inspectLead && (
         <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/60 backdrop-blur-2xs">
-          <div className="relative w-full max-w-xl bg-white shadow-2xl flex flex-col h-full overflow-hidden animate-in slide-in-from-right duration-200">
+          <div className="relative w-full max-w-xl bg-white dark:bg-slate-900 shadow-2xl flex flex-col h-full overflow-hidden animate-in slide-in-from-right duration-200">
             {/* Header */}
-            <div className="flex items-center justify-between border-b border-slate-200 p-4 bg-slate-50">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 p-4 bg-slate-50 dark:bg-slate-800/50">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white font-mono text-xs font-bold">
                   CLI
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="text-sm font-bold text-slate-900">
+                    <h2 className="text-sm font-bold text-slate-900 dark:text-white">
                       Record #CLI-{String(inspectLead.id).padStart(3, '0')}
                     </h2>
                     <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold border ${getStagePill(inspectLead.status)}`}>
                       {inspectLead.status}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500">{inspectLead.name} • {inspectLead.company || 'Private Client'}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{inspectLead.name} • {inspectLead.company || 'Private Client'}</p>
                 </div>
               </div>
               <button
                 onClick={() => setInspectLead(null)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                className="rounded-lg p-1.5 text-slate-400 dark:text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1801,125 +1820,125 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
             {/* Content Dossier */}
             <div className="flex-1 overflow-y-auto p-5 space-y-5">
               {/* Primary Identity Box */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-4 space-y-3">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                   Client Contact Payload
                 </p>
                 <div className="grid grid-cols-2 gap-3 text-xs">
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Full Name</span>
-                    <span className="font-semibold text-slate-900">{inspectLead.name}</span>
+                    <span className="text-slate-400 dark:text-slate-500 block text-[10px]">Full Name</span>
+                    <span className="font-semibold text-slate-900 dark:text-white">{inspectLead.name}</span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Company / Organization</span>
-                    <span className="font-semibold text-slate-900">{inspectLead.company_name_full || inspectLead.company || 'N/A'}</span>
+                    <span className="text-slate-400 dark:text-slate-500 block text-[10px]">Company / Organization</span>
+                    <span className="font-semibold text-slate-900 dark:text-white">{inspectLead.company_name_full || inspectLead.company || 'N/A'}</span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Email Address</span>
-                    <a href={`mailto:${inspectLead.email}`} className="font-mono text-indigo-600 hover:underline">
+                    <span className="text-slate-400 dark:text-slate-500 block text-[10px]">Email Address</span>
+                    <a href={`mailto:${inspectLead.email}`} className="font-mono text-indigo-600 dark:text-indigo-400 hover:underline">
                       {inspectLead.email}
                     </a>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Direct Phone</span>
-                    <a href={`tel:${inspectLead.phone}`} className="font-mono text-slate-800 hover:underline">
+                    <span className="text-slate-400 dark:text-slate-500 block text-[10px]">Direct Phone</span>
+                    <a href={`tel:${inspectLead.phone}`} className="font-mono text-slate-800 dark:text-slate-100 hover:underline">
                       {inspectLead.phone}
                     </a>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Sales Territory</span>
-                    <span className="font-medium text-slate-800">{inspectLead.region}</span>
+                    <span className="text-slate-400 dark:text-slate-500 block text-[10px]">Sales Territory</span>
+                    <span className="font-medium text-slate-800 dark:text-slate-100">{inspectLead.region}</span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Inbound Lead Source</span>
-                    <span className="font-medium text-slate-800">{inspectLead.source}</span>
+                    <span className="text-slate-400 dark:text-slate-500 block text-[10px]">Inbound Lead Source</span>
+                    <span className="font-medium text-slate-800 dark:text-slate-100">{inspectLead.source}</span>
                   </div>
                 </div>
               </div>
 
               {/* Commercial Metrics Box */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-4 space-y-3">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                   Financials & Forecasting
                 </p>
                 <div className="grid grid-cols-3 gap-3 text-xs">
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Deal Value</span>
-                    <span className="text-base font-bold font-mono text-emerald-700">
+                    <span className="text-slate-400 dark:text-slate-500 block text-[10px]">Deal Value</span>
+                    <span className="text-base font-bold font-mono text-emerald-700 dark:text-emerald-300">
                       ${(inspectLead.estimated_value || 0).toLocaleString()}
                     </span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Win Probability</span>
-                    <span className="text-base font-bold font-mono text-indigo-700">
+                    <span className="text-slate-400 dark:text-slate-500 block text-[10px]">Win Probability</span>
+                    <span className="text-base font-bold font-mono text-indigo-700 dark:text-indigo-300">
                       {inspectLead.probability ?? 50}%
                     </span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Priority Level</span>
+                    <span className="text-slate-400 dark:text-slate-500 block text-[10px]">Priority Level</span>
                     <span className={`inline-block mt-0.5 rounded px-2 py-0.5 text-[10px] border ${getPriorityBadge(inspectLead.priority)}`}>
                       {inspectLead.priority || 'Medium'}
                     </span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Target Close</span>
-                    <span className="font-mono text-slate-800">{inspectLead.expected_close_date || 'Unscheduled'}</span>
+                    <span className="text-slate-400 dark:text-slate-500 block text-[10px]">Target Close</span>
+                    <span className="font-mono text-slate-800 dark:text-slate-100">{inspectLead.expected_close_date || 'Unscheduled'}</span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Assigned Owner</span>
-                    <span className="font-medium text-slate-800">{inspectLead.assigned_to_name || 'Unassigned'}</span>
+                    <span className="text-slate-400 dark:text-slate-500 block text-[10px]">Assigned Owner</span>
+                    <span className="font-medium text-slate-800 dark:text-slate-100">{inspectLead.assigned_to_name || 'Unassigned'}</span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Risk Factor</span>
-                    <span className="font-semibold text-slate-800">{inspectLead.risk_level || 'Low'}</span>
+                    <span className="text-slate-400 dark:text-slate-500 block text-[10px]">Risk Factor</span>
+                    <span className="font-semibold text-slate-800 dark:text-slate-100">{inspectLead.risk_level || 'Low'}</span>
                   </div>
                 </div>
               </div>
 
               {/* Verbatim Inbound Client Inquiry */}
-              <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-2">
                 <div className="flex items-center justify-between">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                     Original Client Message / Requirements
                   </p>
                   <button
                     onClick={() => handleCopy(inspectLead.message || '', 'inquiry-msg')}
-                    className="text-[10px] text-indigo-600 hover:underline flex items-center gap-1"
+                    className="text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1"
                   >
                     {copiedId === 'inquiry-msg' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                     <span>{copiedId === 'inquiry-msg' ? 'Copied' : 'Copy'}</span>
                   </button>
                 </div>
-                <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700 leading-relaxed font-sans border border-slate-100">
-                  {inspectLead.message || <span className="text-slate-400 italic">No inquiry message provided.</span>}
+                <div className="rounded-lg bg-slate-50 dark:bg-slate-800/50 p-3 text-xs text-slate-700 dark:text-slate-200 leading-relaxed font-sans border border-slate-100 dark:border-slate-800/60">
+                  {inspectLead.message || <span className="text-slate-400 dark:text-slate-500 italic">No inquiry message provided.</span>}
                 </div>
               </div>
 
               {/* Telemetry Counter */}
               <div className="grid grid-cols-3 gap-2">
-                <div className="rounded-lg border border-slate-200 p-2.5 text-center">
-                  <span className="text-xs text-slate-400 block">Activity Notes</span>
-                  <span className="text-base font-bold font-mono text-slate-800">{inspectLead.notes_count || 0}</span>
+                <div className="rounded-lg border border-slate-200 dark:border-slate-700 p-2.5 text-center">
+                  <span className="text-xs text-slate-400 dark:text-slate-500 block">Activity Notes</span>
+                  <span className="text-base font-bold font-mono text-slate-800 dark:text-slate-100">{inspectLead.notes_count || 0}</span>
                 </div>
-                <div className="rounded-lg border border-slate-200 p-2.5 text-center">
-                  <span className="text-xs text-slate-400 block">Sent Emails</span>
-                  <span className="text-base font-bold font-mono text-indigo-600">{inspectLead.emails_count || 0}</span>
+                <div className="rounded-lg border border-slate-200 dark:border-slate-700 p-2.5 text-center">
+                  <span className="text-xs text-slate-400 dark:text-slate-500 block">Sent Emails</span>
+                  <span className="text-base font-bold font-mono text-indigo-600 dark:text-indigo-400">{inspectLead.emails_count || 0}</span>
                 </div>
-                <div className="rounded-lg border border-slate-200 p-2.5 text-center">
-                  <span className="text-xs text-slate-400 block">Action Tasks</span>
-                  <span className="text-base font-bold font-mono text-emerald-600">{inspectLead.tasks_count || 0}</span>
+                <div className="rounded-lg border border-slate-200 dark:border-slate-700 p-2.5 text-center">
+                  <span className="text-xs text-slate-400 dark:text-slate-500 block">Action Tasks</span>
+                  <span className="text-base font-bold font-mono text-emerald-600 dark:text-emerald-400">{inspectLead.tasks_count || 0}</span>
                 </div>
               </div>
 
               {/* Raw JSON Schema / Record Inspector */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                     Raw Database Row (JSON)
                   </span>
                   <button
                     onClick={() => handleCopy(JSON.stringify(inspectLead, null, 2), 'raw-json')}
-                    className="text-[10px] text-indigo-600 hover:underline flex items-center gap-1 font-semibold"
+                    className="text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 font-semibold"
                   >
                     {copiedId === 'raw-json' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                     <span>Copy JSON</span>
@@ -1932,16 +1951,16 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
             </div>
 
             {/* Drawer Footer Actions */}
-            <div className="border-t border-slate-200 p-4 bg-slate-50 flex items-center justify-between gap-2">
+            <div className="border-t border-slate-200 dark:border-slate-700 p-4 bg-slate-50 dark:bg-slate-800/50 flex items-center justify-between gap-2">
               <button
                 onClick={() => {
                   const leadToEmail = inspectLead;
                   setInspectLead(null);
                   setEmailModalLead(leadToEmail);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
               >
-                <Mail className="h-3.5 w-3.5 text-indigo-600" />
+                <Mail className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
                 <span>Send Client Email</span>
               </button>
 
@@ -1951,9 +1970,9 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                   setInspectLead(null);
                   setEditLead(leadToEdit);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
               >
-                <Edit className="h-3.5 w-3.5 text-slate-500" />
+                <Edit className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
                 <span>Edit Fields</span>
               </button>
 
@@ -1975,15 +1994,15 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
       {/* QUICK EDIT MODAL */}
       {editLead && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-2xs p-4">
-          <div className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl border border-slate-100 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+          <div className="relative w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-2xl border border-slate-100 dark:border-slate-800/60 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800/60 pb-3 mb-4">
               <div className="flex items-center gap-2">
-                <Edit className="h-4 w-4 text-indigo-600" />
-                <h3 className="text-base font-bold text-slate-900">
+                <Edit className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
                   Edit Client Record #CLI-{String(editLead.id).padStart(3, '0')}
                 </h3>
               </div>
-              <button onClick={() => setEditLead(null)} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100">
+              <button onClick={() => setEditLead(null)} className="rounded-lg p-1 text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700">
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -1991,55 +2010,55 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
             <form onSubmit={handleSaveEdit} className="space-y-3.5">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Client Name *</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Client Name *</label>
                   <input
                     type="text"
                     required
                     value={editLead.name}
                     onChange={(e) => setEditLead({ ...editLead, name: e.target.value })}
-                    className="w-full rounded-lg border border-slate-200 p-2 text-xs font-medium focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs font-medium focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Company / Account</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Company / Account</label>
                   <input
                     type="text"
                     value={editLead.company || ''}
                     onChange={(e) => setEditLead({ ...editLead, company: e.target.value })}
-                    className="w-full rounded-lg border border-slate-200 p-2 text-xs font-medium focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs font-medium focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Email Address *</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Email Address *</label>
                   <input
                     type="email"
                     required
                     value={editLead.email}
                     onChange={(e) => setEditLead({ ...editLead, email: e.target.value })}
-                    className="w-full rounded-lg border border-slate-200 p-2 text-xs font-medium focus:border-indigo-500 focus:outline-hidden font-mono"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs font-medium focus:border-indigo-500 focus:outline-hidden font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Phone Number</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Phone Number</label>
                   <input
                     type="text"
                     value={editLead.phone}
                     onChange={(e) => setEditLead({ ...editLead, phone: e.target.value })}
-                    className="w-full rounded-lg border border-slate-200 p-2 text-xs font-medium focus:border-indigo-500 focus:outline-hidden font-mono"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs font-medium focus:border-indigo-500 focus:outline-hidden font-mono"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Stage</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Stage</label>
                   <select
                     value={editLead.status}
                     onChange={(e) => setEditLead({ ...editLead, status: e.target.value as LeadStatus })}
-                    className="w-full rounded-lg border border-slate-200 p-2 text-xs focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs focus:border-indigo-500 focus:outline-hidden"
                   >
                     <option value="New">New</option>
                     <option value="Contacted">Contacted</option>
@@ -2050,11 +2069,11 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Priority</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Priority</label>
                   <select
                     value={editLead.priority || 'Medium'}
                     onChange={(e) => setEditLead({ ...editLead, priority: e.target.value as any })}
-                    className="w-full rounded-lg border border-slate-200 p-2 text-xs focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs focus:border-indigo-500 focus:outline-hidden"
                   >
                     <option value="High">High</option>
                     <option value="Medium">Medium</option>
@@ -2062,11 +2081,11 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Region</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Region</label>
                   <select
                     value={editLead.region}
                     onChange={(e) => setEditLead({ ...editLead, region: e.target.value as LeadRegion })}
-                    className="w-full rounded-lg border border-slate-200 p-2 text-xs focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs focus:border-indigo-500 focus:outline-hidden"
                   >
                     <option value="West">West</option>
                     <option value="East">East</option>
@@ -2079,39 +2098,39 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Value ($)</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Value ($)</label>
                   <input
                     type="number"
                     value={editLead.estimated_value || 0}
                     onChange={(e) => setEditLead({ ...editLead, estimated_value: Number(e.target.value) })}
-                    className="w-full rounded-lg border border-slate-200 p-2 text-xs font-mono focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs font-mono focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Prob (%)</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Prob (%)</label>
                   <input
                     type="number"
                     min="0"
                     max="100"
                     value={editLead.probability ?? 50}
                     onChange={(e) => setEditLead({ ...editLead, probability: Number(e.target.value) })}
-                    className="w-full rounded-lg border border-slate-200 p-2 text-xs font-mono focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs font-mono focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Close Date</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Close Date</label>
                   <input
                     type="date"
                     value={editLead.expected_close_date || ''}
                     onChange={(e) => setEditLead({ ...editLead, expected_close_date: e.target.value })}
-                    className="w-full rounded-lg border border-slate-200 p-2 text-xs font-mono focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs font-mono focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
               </div>
 
               {isAdmin && (
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Assigned Rep / Owner</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Assigned Rep / Owner</label>
                   <select
                     value={editLead.assigned_to ? String(editLead.assigned_to) : ''}
                     onChange={(e) =>
@@ -2120,7 +2139,7 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                         assigned_to: e.target.value ? Number(e.target.value) : null,
                       })
                     }
-                    className="w-full rounded-lg border border-slate-200 p-2 text-xs focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs focus:border-indigo-500 focus:outline-hidden"
                   >
                     <option value="">Unassigned</option>
                     {employees.map((emp) => (
@@ -2133,20 +2152,20 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Client Inquiry / Notes</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Client Inquiry / Notes</label>
                 <textarea
                   rows={3}
                   value={editLead.message || ''}
                   onChange={(e) => setEditLead({ ...editLead, message: e.target.value })}
-                  className="w-full rounded-lg border border-slate-200 p-2 text-xs focus:border-indigo-500 focus:outline-hidden"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs focus:border-indigo-500 focus:outline-hidden"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800/60">
                 <button
                   type="button"
                   onClick={() => setEditLead(null)}
-                  className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                  className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
                 >
                   Cancel
                 </button>
@@ -2167,17 +2186,17 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
       {/* INSERT NEW CLIENT MODAL */}
       {showInsertModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-2xs p-4">
-          <div className="relative w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl border border-slate-100 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+          <div className="relative w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-2xl border border-slate-100 dark:border-slate-800/60 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800/60 pb-3 mb-4">
               <div className="flex items-center gap-2">
-                <Plus className="h-4 w-4 text-indigo-600" />
-                <h3 className="text-base font-bold text-slate-900">
+                <Plus className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
                   Insert Client Record into Database
                 </h3>
               </div>
               <button
                 onClick={() => setShowInsertModal(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                className="rounded-lg p-1 text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -2186,60 +2205,60 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
             <form onSubmit={handleCreateClient} className="space-y-3.5">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Client Full Name *</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Client Full Name *</label>
                   <input
                     type="text"
                     required
                     placeholder="e.g. Sarah Jenkins"
                     value={newClientForm.name}
                     onChange={(e) => setNewClientForm({ ...newClientForm, name: e.target.value })}
-                    className="w-full rounded-lg border border-slate-200 p-2 text-xs font-medium focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs font-medium focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Company / Organization</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Company / Organization</label>
                   <input
                     type="text"
                     placeholder="e.g. Acme Health Corp"
                     value={newClientForm.company}
                     onChange={(e) => setNewClientForm({ ...newClientForm, company: e.target.value })}
-                    className="w-full rounded-lg border border-slate-200 p-2 text-xs font-medium focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs font-medium focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Client Email *</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Client Email *</label>
                   <input
                     type="email"
                     required
                     placeholder="client@acme.com"
                     value={newClientForm.email}
                     onChange={(e) => setNewClientForm({ ...newClientForm, email: e.target.value })}
-                    className="w-full rounded-lg border border-slate-200 p-2 text-xs font-medium focus:border-indigo-500 focus:outline-hidden font-mono"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs font-medium focus:border-indigo-500 focus:outline-hidden font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Phone Number *</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Phone Number *</label>
                   <input
                     type="text"
                     required
                     placeholder="+1 (555) 234-5678"
                     value={newClientForm.phone}
                     onChange={(e) => setNewClientForm({ ...newClientForm, phone: e.target.value })}
-                    className="w-full rounded-lg border border-slate-200 p-2 text-xs font-medium focus:border-indigo-500 focus:outline-hidden font-mono"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs font-medium focus:border-indigo-500 focus:outline-hidden font-mono"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Initial Stage</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Initial Stage</label>
                   <select
                     value={newClientForm.status}
                     onChange={(e) => setNewClientForm({ ...newClientForm, status: e.target.value as LeadStatus })}
-                    className="w-full rounded-lg border border-slate-200 p-2 text-xs focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs focus:border-indigo-500 focus:outline-hidden"
                   >
                     <option value="New">New</option>
                     <option value="Contacted">Contacted</option>
@@ -2248,11 +2267,11 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Priority</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Priority</label>
                   <select
                     value={newClientForm.priority}
                     onChange={(e) => setNewClientForm({ ...newClientForm, priority: e.target.value as any })}
-                    className="w-full rounded-lg border border-slate-200 p-2 text-xs focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs focus:border-indigo-500 focus:outline-hidden"
                   >
                     <option value="High">High</option>
                     <option value="Medium">Medium</option>
@@ -2260,11 +2279,11 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Region</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Region</label>
                   <select
                     value={newClientForm.region}
                     onChange={(e) => setNewClientForm({ ...newClientForm, region: e.target.value as LeadRegion })}
-                    className="w-full rounded-lg border border-slate-200 p-2 text-xs focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs focus:border-indigo-500 focus:outline-hidden"
                   >
                     <option value="West">West</option>
                     <option value="East">East</option>
@@ -2277,43 +2296,43 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Est. Value ($)</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Est. Value ($)</label>
                   <input
                     type="number"
                     value={newClientForm.estimated_value}
                     onChange={(e) => setNewClientForm({ ...newClientForm, estimated_value: Number(e.target.value) })}
-                    className="w-full rounded-lg border border-slate-200 p-2 text-xs font-mono focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs font-mono focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Win Prob (%)</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Win Prob (%)</label>
                   <input
                     type="number"
                     min="0"
                     max="100"
                     value={newClientForm.probability}
                     onChange={(e) => setNewClientForm({ ...newClientForm, probability: Number(e.target.value) })}
-                    className="w-full rounded-lg border border-slate-200 p-2 text-xs font-mono focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs font-mono focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Target Close</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Target Close</label>
                   <input
                     type="date"
                     value={newClientForm.expected_close_date}
                     onChange={(e) => setNewClientForm({ ...newClientForm, expected_close_date: e.target.value })}
-                    className="w-full rounded-lg border border-slate-200 p-2 text-xs font-mono focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs font-mono focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
               </div>
 
               {isAdmin && (
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Assign Ownership</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Assign Ownership</label>
                   <select
                     value={newClientForm.assigned_to}
                     onChange={(e) => setNewClientForm({ ...newClientForm, assigned_to: e.target.value })}
-                    className="w-full rounded-lg border border-slate-200 p-2 text-xs focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs focus:border-indigo-500 focus:outline-hidden"
                   >
                     <option value="">Auto-Assign via Territory Rules</option>
                     {employees.map((emp) => (
@@ -2326,21 +2345,21 @@ export const ClientDatabasePage: React.FC<ClientDatabasePageProps> = ({ onNaviga
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Client Inbound Message / Notes</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Client Inbound Message / Notes</label>
                 <textarea
                   rows={3}
                   placeholder="Paste verbatim inquiry requirements, project scope, or client inquiry notes..."
                   value={newClientForm.message}
                   onChange={(e) => setNewClientForm({ ...newClientForm, message: e.target.value })}
-                  className="w-full rounded-lg border border-slate-200 p-2 text-xs focus:border-indigo-500 focus:outline-hidden"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-2 text-xs focus:border-indigo-500 focus:outline-hidden"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800/60">
                 <button
                   type="button"
                   onClick={() => setShowInsertModal(false)}
-                  className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                  className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
                 >
                   Cancel
                 </button>

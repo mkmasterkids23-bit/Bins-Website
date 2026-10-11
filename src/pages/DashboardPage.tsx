@@ -20,7 +20,21 @@ import {
   Sparkles,
   FileText,
 } from 'lucide-react';
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
+  Legend,
+} from 'recharts';
 import { useAuth } from '../context/AuthContext';
+import { scopeMatches, subscribeDataChanged } from '../utils/liveSync';
 import { Lead } from '../types';
 
 interface DashboardPageProps {
@@ -47,7 +61,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
     stageBreakdown: [],
   });
   const [recentActivities, setRecentActivities] = useState<ActivityItem[]>([]);
-  const [recentLeads, setRecentLeads] = useState<Lead[]>([]);
+  // The dashboard is deliberately charts-and-cards only: no leads list/table.
+  // Lead-level detail lives in the Leads menu.
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
@@ -67,13 +82,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
         setMetrics(data);
       }
 
-      // Fetch recent leads
-      const leadsRes = await authFetch('/api/leads?limit=5');
-      if (leadsRes.ok) {
-        const leadsData = await leadsRes.json();
-        setRecentLeads(leadsData.leads ? leadsData.leads.slice(0, 5) : []);
-      }
-
       // Fetch recent activity log
       const actRes = await authFetch('/api/activity-log?limit=8');
       if (actRes.ok) {
@@ -90,6 +98,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
   useEffect(() => {
     loadDashboardData();
   }, []);
+
+  useEffect(
+    () =>
+      subscribeDataChanged((scope) => {
+        if (scopeMatches(scope, ['leads', 'staff'])) loadDashboardData();
+      }),
+    [authFetch]
+  );
 
   const handleSyncSheets = async () => {
     try {
@@ -123,6 +139,60 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
     { key: 'Closed Won', label: 'Closed Won', color: 'bg-emerald-500' },
   ];
 
+  // Chart-ready view of the stage breakdown returned by /api/reports/analytics.
+  // `hex` is duplicated from the Tailwind classes above because SVG fills
+  // (recharts <Cell>) cannot use className.
+  const STAGE_HEX: Record<string, string> = {
+    New: '#3b82f6',
+    Contacted: '#f59e0b',
+    'Demo Scheduled': '#a855f7',
+    Negotiation: '#6366f1',
+    'Closed Won': '#10b981',
+  };
+
+  const stageChartData = stages
+    .map((stage) => {
+      const found = (metrics.stageBreakdown || []).find((s: any) => s.stage === stage.key);
+      return {
+        stage: stage.key,
+        label: stage.label,
+        value: Number(found?.value || 0),
+        count: Number(found?.count || 0),
+        hex: STAGE_HEX[stage.key] || '#64748b',
+      };
+    })
+    .filter((s) => s.count > 0 || s.value > 0);
+
+  // Donut data: the split between open pipeline and won revenue.
+  // The endpoint names the won total `wonPipelineValue`.
+  const statusChartData = [
+    {
+      name: 'Open Pipeline',
+      value: Math.max(
+        0,
+        Number(metrics.totalPipelineValue || 0) - Number(metrics.wonPipelineValue || 0)
+      ),
+      hex: '#6366f1',
+    },
+    { name: 'Closed Won', value: Number(metrics.wonPipelineValue || 0), hex: '#10b981' },
+  ].filter((s) => s.value > 0);
+
+  // Donut palette for the lead-source chart.
+  const SOURCE_COLORS = [
+    '#6366f1',
+    '#10b981',
+    '#f59e0b',
+    '#3b82f6',
+    '#a855f7',
+    '#ef4444',
+    '#14b8a6',
+    '#f97316',
+  ];
+
+  const sourceChartData = (metrics.sourceBreakdown || [])
+    .filter((s: any) => Number(s.count) > 0)
+    .sort((a: any, b: any) => Number(b.count) - Number(a.count));
+
   return (
     <div className="space-y-6">
       {/* Toast Notification */}
@@ -136,8 +206,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
       {/* Header & Quick Minimal Actions */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Dashboard</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Dashboard</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
             Welcome back, {user?.name}. Here is your sales pipeline overview.
           </p>
         </div>
@@ -146,20 +216,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
         <div className="flex items-center gap-2.5">
           <button
             onClick={() => onNavigate('public-form')}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-xs"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shadow-xs"
             title="Open Client Details Intake Form"
             id="dashboard-client-form-btn"
           >
-            <FileText className="h-3.5 w-3.5 text-indigo-600" />
+            <FileText className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
             <span>Client Form</span>
           </button>
 
           <button
             onClick={handleSyncSheets}
             disabled={syncing}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-xs"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shadow-xs"
           >
-            <RefreshCw className={`h-3.5 w-3.5 text-emerald-600 ${syncing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 ${syncing ? 'animate-spin' : ''}`} />
             <span>{syncing ? 'Syncing...' : 'Sync Sheets'}</span>
           </button>
 
@@ -176,97 +246,97 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
       {/* Key Metrics Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {/* Total Leads */}
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Total Leads</span>
-            <span className="p-1.5 rounded-lg bg-blue-50 text-blue-600">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Total Leads</span>
+            <span className="p-1.5 rounded-lg bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400">
               <Users className="h-4 w-4" />
             </span>
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold tracking-tight text-slate-900">
+            <span className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
               {metrics.totalLeads || 0}
             </span>
-            <span className="text-xs font-medium text-emerald-600">Inbound</span>
+            <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">Inbound</span>
           </div>
         </div>
 
         {/* Active Deals */}
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Active Deals</span>
-            <span className="p-1.5 rounded-lg bg-purple-50 text-purple-600">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Active Deals</span>
+            <span className="p-1.5 rounded-lg bg-purple-50 dark:bg-purple-500/10 text-purple-600 dark:text-purple-400">
               <Briefcase className="h-4 w-4" />
             </span>
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold tracking-tight text-slate-900">
+            <span className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
               {metrics.activeDeals || 0}
             </span>
-            <span className="text-xs font-medium text-slate-500">in pipeline</span>
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">in pipeline</span>
           </div>
         </div>
 
         {/* Total Pipeline Value */}
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Pipeline Value</span>
-            <span className="p-1.5 rounded-lg bg-indigo-50 text-indigo-600">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Pipeline Value</span>
+            <span className="p-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
               <DollarSign className="h-4 w-4" />
             </span>
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold tracking-tight text-slate-900">
+            <span className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
               ${Number(metrics.totalPipelineValue || 0).toLocaleString()}
             </span>
           </div>
         </div>
 
         {/* Conversion Rate */}
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Win Rate</span>
-            <span className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Win Rate</span>
+            <span className="p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
               <TrendingUp className="h-4 w-4" />
             </span>
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold tracking-tight text-slate-900">
+            <span className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
               {metrics.conversionRate || 0}%
             </span>
-            <span className="text-xs font-medium text-emerald-600">{metrics.wonDeals || 0} won</span>
+            <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">{metrics.wonDeals || 0} won</span>
           </div>
         </div>
 
         {/* Open Tasks */}
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Open Tasks</span>
-            <span className="p-1.5 rounded-lg bg-amber-50 text-amber-600">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Open Tasks</span>
+            <span className="p-1.5 rounded-lg bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400">
               <CheckSquare className="h-4 w-4" />
             </span>
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold tracking-tight text-slate-900">
+            <span className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
               {metrics.tasks?.pending || 0}
             </span>
-            <span className="text-xs font-medium text-slate-500">due soon</span>
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">due soon</span>
           </div>
         </div>
       </div>
 
       {/* Simple Pipeline (Required) */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-xs">
         <div className="flex items-center justify-between mb-4">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">Simple Sales Pipeline</h2>
-            <p className="text-xs text-slate-500">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Simple Sales Pipeline</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Distribution of active deals and stage progression
             </p>
           </div>
           <button
             onClick={() => onNavigate('deals')}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-800"
           >
             <span>Open Kanban Deals</span>
             <ArrowRight className="h-3.5 w-3.5" />
@@ -285,23 +355,23 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
               <div
                 key={stage.key}
                 onClick={() => onNavigate('deals')}
-                className="cursor-pointer rounded-lg border border-slate-100 bg-slate-50/70 p-3.5 transition-all hover:border-slate-300 hover:bg-white hover:shadow-xs group"
+                className="cursor-pointer rounded-lg border border-slate-100 dark:border-slate-800/60 bg-slate-50/70 dark:bg-slate-800/50 p-3.5 transition-all hover:border-slate-300 dark:hover:border-slate-600 hover:bg-white dark:hover:bg-slate-800 hover:shadow-xs group"
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-700 group-hover:text-indigo-600 transition-colors">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 group-hover:text-indigo-600 transition-colors">
                     {stage.label}
                   </span>
-                  <span className="text-xs font-bold px-1.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700">
+                  <span className="text-xs font-bold px-1.5 py-0.5 rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200">
                     {count}
                   </span>
                 </div>
 
-                <p className="mt-2 text-base font-bold text-slate-900">
+                <p className="mt-2 text-base font-bold text-slate-900 dark:text-white">
                   ${Number(value).toLocaleString()}
                 </p>
 
                 {/* Progress bar */}
-                <div className="mt-2.5 h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                <div className="mt-2.5 h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
                   <div
                     className={`h-full ${stage.color} rounded-full transition-all`}
                     style={{ width: `${Math.min(100, Math.max(8, percentage))}%` }}
@@ -313,94 +383,128 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
         </div>
       </div>
 
-      {/* Two Column Grid: Recent Inbound Leads & Recent Activities */}
+      {/* Lead source distribution — donut chart (full width) */}
+      <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-xs">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Lead Source Distribution</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Where your pipeline is coming from</p>
+          </div>
+          <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700">
+            {sourceChartData.length} sources
+          </span>
+        </div>
+
+        {sourceChartData.length === 0 ? (
+          <div className="py-16 text-center text-xs text-slate-400 dark:text-slate-500">
+            No source data yet.
+          </div>
+        ) : (
+          <ResponsiveContainer width="100%" height={260}>
+            <PieChart>
+              <Pie
+                data={sourceChartData}
+                dataKey="count"
+                nameKey="source"
+                cx="50%"
+                cy="50%"
+                innerRadius={55}
+                outerRadius={95}
+                paddingAngle={2}
+                label={({ name, percent }: any) =>
+                  `${name}: ${((percent ?? 0) * 100).toFixed(0)}%`
+                }
+                labelLine={false}
+                style={{ fontSize: 10, fill: '#475569' }}
+              >
+                {sourceChartData.map((entry: any, i: number) => (
+                  <Cell key={`src-${i}`} fill={SOURCE_COLORS[i % SOURCE_COLORS.length]} />
+                ))}
+              </Pie>
+              <Tooltip
+                contentStyle={{ fontSize: 11, borderRadius: 8, border: '1px solid #e2e8f0' }}
+              />
+              <Legend wrapperStyle={{ fontSize: 11 }} />
+            </PieChart>
+          </ResponsiveContainer>
+        )}
+      </div>
+
+      {/* Two Column Grid: Charts & Recent Activities */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Recent Leads (7 cols) */}
-        <div className="lg:col-span-7 rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+        {/* Pipeline value by stage — bar chart (7 cols) */}
+        <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-xs">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">Recent Leads</h2>
-              <p className="text-xs text-slate-500">Inbound inquiries & synced prospects</p>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Pipeline Value by Stage</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Deal value distribution across the funnel</p>
             </div>
             <button
-              onClick={() => onNavigate('leads')}
-              className="text-xs font-semibold text-indigo-600 hover:text-indigo-800"
+              onClick={() => onNavigate('deals')}
+              className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-800"
             >
-              View all table
+              View deals
             </button>
           </div>
 
-          {recentLeads.length === 0 ? (
-            <div className="py-8 text-center text-xs text-slate-400">
-              No leads yet. Create your first lead or sync from Google Sheets.
+          {stageChartData.length === 0 ? (
+            <div className="py-16 text-center text-xs text-slate-400 dark:text-slate-500">
+              No pipeline data yet. Add deals to see the breakdown.
             </div>
           ) : (
-            <div className="divide-y divide-slate-100">
-              {recentLeads.map((ld) => (
-                <div
-                  key={ld.id}
-                  onClick={() => onNavigate('lead-detail', ld.id)}
-                  className="py-3 flex items-center justify-between cursor-pointer hover:bg-slate-50/80 rounded-lg px-2 transition-colors group"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="h-8 w-8 rounded-full bg-indigo-50 border border-indigo-100 flex items-center justify-center text-xs font-bold text-indigo-600">
-                      {ld.name.charAt(0)}
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold text-slate-900 group-hover:text-indigo-600 transition-colors">
-                        {ld.name}
-                      </p>
-                      <div className="flex items-center gap-2 text-xs text-slate-500">
-                        <span>{ld.company || 'Private Client'}</span>
-                        <span>•</span>
-                        <span className="text-slate-400">{ld.source || 'Website Form'}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    <span className="text-xs font-bold text-slate-800">
-                      ${Number(ld.estimated_value || 0).toLocaleString()}
-                    </span>
-                    <span
-                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium ${
-                        ld.status === 'Closed Won'
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : ld.status === 'Negotiation'
-                          ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
-                          : ld.status === 'Demo Scheduled'
-                          ? 'bg-purple-50 text-purple-700 border border-purple-200'
-                          : ld.status === 'Contacted'
-                          ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                          : 'bg-blue-50 text-blue-700 border border-blue-200'
-                      }`}
-                    >
-                      {ld.status}
-                    </span>
-                    <ChevronRight className="h-4 w-4 text-slate-300 group-hover:text-indigo-600 transition-colors" />
-                  </div>
-                </div>
-              ))}
-            </div>
+            <ResponsiveContainer width="100%" height={260}>
+              <BarChart data={stageChartData} margin={{ top: 5, right: 10, left: -18, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                <XAxis
+                  dataKey="label"
+                  tick={{ fontSize: 10, fill: '#64748b' }}
+                  axisLine={false}
+                  tickLine={false}
+                  interval={0}
+                  angle={-20}
+                  textAnchor="end"
+                  height={50}
+                />
+                <YAxis
+                  tick={{ fontSize: 10, fill: '#64748b' }}
+                  axisLine={false}
+                  tickLine={false}
+                  tickFormatter={(v: number) => `$${Math.round(v / 1000)}k`}
+                />
+                <Tooltip
+                  formatter={(value: any) => [`$${Number(value).toLocaleString()}`, 'Value']}
+                  contentStyle={{
+                    fontSize: 11,
+                    borderRadius: 8,
+                    border: '1px solid #e2e8f0',
+                  }}
+                />
+                <Bar dataKey="value" radius={[6, 6, 0, 0]} maxBarSize={56}>
+                  {stageChartData.map((entry: any, i: number) => (
+                    <Cell key={`cell-${i}`} fill={entry.hex} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
           )}
         </div>
 
         {/* Recent Activities Feed (5 cols) (Required) */}
-        <div className="lg:col-span-5 rounded-xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col justify-between">
+        <div className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h2 className="text-sm font-semibold text-slate-900">Recent Activities</h2>
-                <p className="text-xs text-slate-500">Timeline of updates and automations</p>
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Recent Activities</h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Timeline of updates and automations</p>
               </div>
-              <span className="flex items-center gap-1 text-[11px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+              <span className="flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-500/30">
                 <Zap className="h-3 w-3" />
                 <span>Auto-logged</span>
               </span>
             </div>
 
             {recentActivities.length === 0 ? (
-              <div className="py-8 text-center text-xs text-slate-400">
+              <div className="py-8 text-center text-xs text-slate-400 dark:text-slate-500">
                 No recent activity logged yet.
               </div>
             ) : (
@@ -409,10 +513,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
                   <div key={act.id} className="flex items-start gap-2.5 text-xs">
                     <div className="mt-0.5 h-2 w-2 shrink-0 rounded-full bg-indigo-500 ring-4 ring-indigo-50" />
                     <div className="flex-1 min-w-0">
-                      <p className="text-slate-800 leading-relaxed font-normal">
+                      <p className="text-slate-800 dark:text-slate-100 leading-relaxed font-normal">
                         {act.note}
                       </p>
-                      <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-400">
+                      <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-400 dark:text-slate-500">
                         <span>{act.author_name || 'System Automation'}</span>
                         <span>•</span>
                         <span>
@@ -432,14 +536,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
           </div>
 
           {/* Integration & Automation Strip */}
-          <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+          <div className="mt-5 pt-3 border-t border-slate-100 dark:border-slate-800/60 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
             <span className="flex items-center gap-1.5">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
               <span>Automations Active (5 rules)</span>
             </span>
             <button
               onClick={() => onNavigate('settings')}
-              className="font-semibold text-indigo-600 hover:text-indigo-800"
+              className="font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-800"
             >
               Settings & Integrations →
             </button>

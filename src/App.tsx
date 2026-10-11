@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { AuthProvider, useAuth } from './context/AuthContext';
+import { AuthProvider, ThemeProvider, useAuth } from './context/AuthContext';
 import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
 import { PublicIntakeForm } from './pages/PublicIntakeForm';
@@ -31,6 +31,13 @@ import { ScheduleAssistantWidget } from './components/ScheduleAssistantWidget';
 import { ArrowLeft, Sparkles, Building2 } from 'lucide-react';
 import { ComplaintSystemPage } from './pages/ComplaintSystemPage';
 import { ClientComplaintPage } from './pages/ClientComplaintPage';
+import { AnalyticsOverviewPage } from './pages/AnalyticsOverview';
+import { AnalyticsEmployeesPage } from './pages/AnalyticsEmployeesPage';
+import { AnalyticsEmployeeDetailPage } from './pages/AnalyticsEmployeeDetailPage';
+import { AnalyticsClientsPage } from './pages/AnalyticsClientsPage';
+import { AnalyticsClientDetailPage } from './pages/AnalyticsClientDetailPage';
+import { AnalyticsComplaintsPage } from './pages/AnalyticsComplaintsPage';
+import { AnalyticsRangeProvider } from './analytics/useAnalytics';
 
 function MainApp() {
   const { user, token, isAuthenticated, loading, logout } = useAuth();
@@ -124,10 +131,10 @@ function MainApp() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-800/50">
         <div className="flex flex-col items-center gap-3">
           <div className="h-8 w-8 animate-spin rounded-full border-3 border-indigo-600 border-t-transparent" />
-          <p className="text-xs font-semibold text-slate-500">Loading LeadTrack CRM...</p>
+          <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Loading LeadTrack CRM...</p>
         </div>
       </div>
     );
@@ -138,7 +145,7 @@ function MainApp() {
   // If user navigates to public lead intake form, show it even if unauthenticated
   if (currentView === 'public-form' || currentView === 'client-form') {
     return (
-      <div className="min-h-screen bg-slate-50">
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-800/50">
         {/* Top bar - always visible */}
         <div className="bg-gradient-to-r from-indigo-700 via-indigo-600 to-purple-600 text-white shadow-lg">
           <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
@@ -187,17 +194,20 @@ function MainApp() {
     );
   }
 
+  // The admin "Dashboard" is its own standalone command center (KPIs, charts,
+  // tables and employee main data all in one) — it is NOT the Employees list.
+  // Employees keep their personal hub. The Employees directory remains a
+  // separate sidebar entry.
   const activeView =
-    isAdmin && (currentView === 'dashboard' || currentView === 'login' || !currentView)
-      ? 'employees'
-      : (currentView === 'login' || !currentView)
-        ? 'dashboard'
-        : currentView;
+    currentView === 'login' || !currentView
+      ? 'dashboard'
+      : currentView;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
-      {/* Top Navbar */}
-      <Navbar currentView={activeView} onNavigate={navigateTo} />
+    <AnalyticsRangeProvider>
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-800/50 text-slate-900 dark:text-white flex flex-col">
+        {/* Top Navbar */}
+        <Navbar currentView={activeView} onNavigate={navigateTo} />
 
       {/* Main Workspace Layout */}
       <div className="flex flex-1">
@@ -261,6 +271,42 @@ function MainApp() {
             <EmployeesPage onNavigate={navigateTo} />
           )}
 
+          {/* ------------------------------------------------------------------
+              ANALYTICS SUITE (admin only) — main dashboard, employee analytics,
+              client analytics, complaints, plus the two drill-down profiles.
+              All views share one global date range via AnalyticsRangeProvider. */}
+          {activeView === 'analytics-overview' && isAdmin && (
+            <AnalyticsOverviewPage onNavigate={navigateTo} />
+          )}
+
+          {activeView === 'analytics-employees' && isAdmin && (
+            <AnalyticsEmployeesPage onNavigate={navigateTo} />
+          )}
+
+          {activeView === 'analytics-employee' && isAdmin && selectedLeadId !== undefined && (
+            <AnalyticsEmployeeDetailPage
+              employeeId={selectedLeadId}
+              onBack={() => navigateTo('analytics-employees')}
+              onNavigate={navigateTo}
+            />
+          )}
+
+          {activeView === 'analytics-clients' && isAdmin && (
+            <AnalyticsClientsPage onNavigate={navigateTo} />
+          )}
+
+          {activeView === 'analytics-client' && isAdmin && selectedLeadId !== undefined && (
+            <AnalyticsClientDetailPage
+              clientId={selectedLeadId}
+              onBack={() => navigateTo('analytics-clients')}
+              onNavigate={navigateTo}
+            />
+          )}
+
+          {activeView === 'analytics-complaints' && isAdmin && (
+            <AnalyticsComplaintsPage onNavigate={navigateTo} />
+          )}
+
           {activeView === 'rules' && isAdmin && (
             <RulesPage />
           )}
@@ -295,17 +341,20 @@ function MainApp() {
         </main>
       </div>
 
-      {/* Scheduling Assistant: a floating bottom-right widget available on
-          every screen, so it never needs its own menu entry. */}
-      <ScheduleAssistantWidget onOpenMeeting={() => navigateTo('schedule')} />
-    </div>
+        {/* Scheduling Assistant: a floating bottom-right widget available on
+            every screen, so it never needs its own menu entry. */}
+        <ScheduleAssistantWidget onOpenMeeting={() => navigateTo('schedule')} />
+      </div>
+    </AnalyticsRangeProvider>
   );
 }
 
 export default function App() {
   return (
-    <AuthProvider>
-      <MainApp />
-    </AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
+        <MainApp />
+      </AuthProvider>
+    </ThemeProvider>
   );
 }

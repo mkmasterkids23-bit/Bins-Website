@@ -112,8 +112,8 @@ export const ContactsPage: React.FC<ContactsPageProps> = ({ onNavigate }) => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">People & Contacts</h1>
-          <p className="text-sm text-slate-500">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">People & Contacts</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
             Stakeholder records, buyer personas, decision makers, and direct communication history
           </p>
         </div>
@@ -129,20 +129,20 @@ export const ContactsPage: React.FC<ContactsPageProps> = ({ onNavigate }) => {
       {/* Filter bar */}
       <div className="flex flex-col sm:flex-row items-center gap-3">
         <div className="relative flex-1 w-full">
-          <Search className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+          <Search className="absolute left-3.5 top-3 h-4 w-4 text-slate-400 dark:text-slate-500" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search contacts by name, email, or role title..."
-            className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 py-2.5 pl-10 pr-4 text-sm text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
           />
         </div>
         <div className="w-full sm:w-64">
           <select
             value={companyFilter}
             onChange={(e) => setCompanyFilter(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
           >
             <option value="">All Companies</option>
             {companies.map((c) => (
@@ -157,10 +157,10 @@ export const ContactsPage: React.FC<ContactsPageProps> = ({ onNavigate }) => {
       {/* Contacts List */}
       {loading ? (
         <div className="flex py-12 items-center justify-center">
-          <Loader2 className="h-6 w-6 animate-spin text-indigo-600" />
+          <Loader2 className="h-6 w-6 animate-spin text-indigo-600 dark:text-indigo-400" />
         </div>
       ) : contacts.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-12 text-center text-sm text-slate-500">
+        <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 py-12 text-center text-sm text-slate-500 dark:text-slate-400">
           No contacts found matching your criteria.
         </div>
       ) : (
@@ -168,55 +168,55 @@ export const ContactsPage: React.FC<ContactsPageProps> = ({ onNavigate }) => {
           {contacts.map((ct) => (
             <div
               key={ct.id}
-              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between"
+              className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between"
             >
               <div>
                 <div className="flex items-start justify-between">
                   <div className="flex items-center gap-3">
-                    <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-purple-50 text-purple-700 font-bold text-sm">
+                    <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-purple-50 dark:bg-purple-500/10 text-purple-700 dark:text-purple-300 font-bold text-sm">
                       {ct.name.slice(0, 2).toUpperCase()}
                     </div>
                     <div>
-                      <h3 className="font-semibold text-slate-900 text-sm">{ct.name}</h3>
-                      <p className="text-xs text-slate-500">{ct.role_title || 'Stakeholder'}</p>
+                      <h3 className="font-semibold text-slate-900 dark:text-white text-sm">{ct.name}</h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">{ct.role_title || 'Stakeholder'}</p>
                     </div>
                   </div>
                   {ct.tags && (
-                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                    <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
                       {ct.tags}
                     </span>
                   )}
                 </div>
 
-                <div className="mt-4 space-y-2 border-t border-slate-100 pt-3 text-xs text-slate-600">
+                <div className="mt-4 space-y-2 border-t border-slate-100 dark:border-slate-800/60 pt-3 text-xs text-slate-600 dark:text-slate-300">
                   <div className="flex items-center gap-2">
-                    <Building className="h-3.5 w-3.5 text-slate-400" />
-                    <span className="font-medium text-slate-800">
+                    <Building className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
+                    <span className="font-medium text-slate-800 dark:text-slate-100">
                       {ct.company_name || 'Independent / Unassigned'}
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Mail className="h-3.5 w-3.5 text-slate-400" />
-                    <a href={`mailto:${ct.email}`} className="text-indigo-600 hover:underline truncate">
+                    <Mail className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
+                    <a href={`mailto:${ct.email}`} className="text-indigo-600 dark:text-indigo-400 hover:underline truncate">
                       {ct.email}
                     </a>
                   </div>
                   {ct.phone && (
                     <div className="flex items-center gap-2">
-                      <Phone className="h-3.5 w-3.5 text-slate-400" />
+                      <Phone className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
                       <span>{ct.phone}</span>
                     </div>
                   )}
                 </div>
               </div>
 
-              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-                <span className="text-slate-400">
+              <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/60 flex items-center justify-between text-xs">
+                <span className="text-slate-400 dark:text-slate-500">
                   {ct.deals_count ? `${ct.deals_count} Active Deals` : 'No active deals'}
                 </span>
                 <button
                   onClick={() => onNavigate('leads')}
-                  className="font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1"
+                  className="font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 flex items-center gap-1"
                 >
                   <span>View Pipeline</span>
                   <ExternalLink className="h-3 w-3" />
@@ -230,78 +230,78 @@ export const ContactsPage: React.FC<ContactsPageProps> = ({ onNavigate }) => {
       {/* Add Contact Modal */}
       {isAddModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-slate-100">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
-              <h2 className="text-base font-bold text-slate-900">Add New Contact</h2>
+          <div className="relative w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-2xl border border-slate-100 dark:border-slate-800/60">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800/60 pb-3 mb-4">
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">Add New Contact</h2>
               <button
                 onClick={() => setIsAddModalOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
+                className="rounded-lg p-1.5 text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {formError && (
-              <div className="mb-4 rounded-xl bg-red-50 p-3 text-xs text-red-700 border border-red-100">
+              <div className="mb-4 rounded-xl bg-red-50 dark:bg-red-500/10 p-3 text-xs text-red-700 dark:text-red-300 border border-red-100">
                 {formError}
               </div>
             )}
 
             <form onSubmit={handleCreateContact} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name *</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Full Name *</label>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Dr. Aris Thorne"
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm focus:border-indigo-500 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Email *</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Email *</label>
                   <input
                     type="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="email@example.com"
-                    className="w-full rounded-xl border border-slate-200 p-2.5 text-sm focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 text-sm focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Phone</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Phone</label>
                   <input
                     type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="(555) 000-0000"
-                    className="w-full rounded-xl border border-slate-200 p-2.5 text-sm focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 text-sm focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Role Title</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Role Title</label>
                 <input
                   type="text"
                   value={roleTitle}
                   onChange={(e) => setRoleTitle(e.target.value)}
                   placeholder="e.g. Chief Technology Officer"
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm focus:border-indigo-500 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Company</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Company</label>
                   <select
                     value={companyId}
                     onChange={(e) => setCompanyId(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 p-2.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                   >
                     <option value="">Select Company...</option>
                     {companies.map((c) => (
@@ -312,11 +312,11 @@ export const ContactsPage: React.FC<ContactsPageProps> = ({ onNavigate }) => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Buyer Persona Tag</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Buyer Persona Tag</label>
                   <select
                     value={tags}
                     onChange={(e) => setTags(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 p-2.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                   >
                     <option value="Decision Maker">Decision Maker</option>
                     <option value="Champion">Champion</option>
@@ -327,11 +327,11 @@ export const ContactsPage: React.FC<ContactsPageProps> = ({ onNavigate }) => {
                 </div>
               </div>
 
-              <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
+              <div className="flex justify-end gap-3 pt-3 border-t border-slate-100 dark:border-slate-800/60">
                 <button
                   type="button"
                   onClick={() => setIsAddModalOpen(false)}
-                  className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                  className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
                 >
                   Cancel
                 </button>

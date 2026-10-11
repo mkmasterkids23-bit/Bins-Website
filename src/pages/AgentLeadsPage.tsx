@@ -26,6 +26,7 @@ import {
   Check,
   ChevronRight,
   Info,
+  BarChart3,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { AgentLeadRow, GoogleSheetsSyncConfig, LeadRegion } from '../types';
@@ -41,6 +42,8 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
   const [bufferRows, setBufferRows] = useState<AgentLeadRow[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [syncing, setSyncing] = useState<boolean>(false);
+  const [deleting, setDeleting] = useState<boolean>(false);
+  const [showSelectionAnalysis, setShowSelectionAnalysis] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [markFilter, setMarkFilter] = useState<string>('all');
@@ -128,7 +131,27 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
       if (res.ok) {
         const data = await res.json();
         const count = data.newLeadsCreated || (rowIds ? rowIds.length : 0);
-        showToast(`Successfully added ${count} lead(s) to the CRM pipeline to work on!`);
+        // "Add to Work On" must land in Final Leads, not just the main
+        // pipeline. The sync response carries the CRM ids of every row it
+        // created, so flag each one final in the same action.
+        const createdIds: number[] = Array.isArray(data.leads)
+          ? data.leads.map((l: any) => Number(l?.id)).filter((id: number) => Number.isSafeInteger(id) && id > 0)
+          : [];
+        if (createdIds.length > 0) {
+          await Promise.all(
+            createdIds.map((id) =>
+              fetch(`/api/leads/${id}/final`, {
+                method: 'PATCH',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({ is_final: true }),
+              })
+            )
+          );
+        }
+        showToast(`Successfully added ${count} lead(s) to Work On (Final Leads)!`);
         setSelectedIds([]);
         await fetchSheetsData();
       } else {
@@ -267,9 +290,10 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
     }
   };
 
-  // Delete row from buffer
+  // Delete a lead from the Agent Leads menu. The server also removes the row
+  // from the connected Google Sheet.
   const handleDeleteRow = async (id: number) => {
-    if (!confirm('Remove this lead from the Google Sheet buffer?')) return;
+    if (!confirm('Delete this lead? It will be removed from the Agent Leads menu AND from the Google Sheet.')) return;
     try {
       const res = await fetch(`/api/integrations/google-sheets/buffer/${id}`, {
         method: 'DELETE',
@@ -278,7 +302,14 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
         },
       });
       if (res.ok) {
-        showToast('Lead removed from Google Sheet buffer.');
+        const data = await res.json().catch(() => ({}));
+        const sheetNote =
+          data?.googleSheets?.deleted === true
+            ? ' Also deleted from Google Sheets.'
+            : data?.googleSheets?.attempted === false
+              ? ' Note: Google Sheets write-back is not configured, so the sheet row still exists and will stay hidden.'
+              : '';
+        showToast((data?.message || 'Lead removed.') + sheetNote);
         setBufferRows((prev) => prev.filter((r) => r.id !== id));
         setSelectedIds((prev) => prev.filter((item) => item !== id));
       }
@@ -294,6 +325,31 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
     );
   };
 
+  // Bulk delete the selected buffer rows (removes them from the sheet too).
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    if (!confirm(`Delete ${selectedIds.length} selected lead(s)? They will be removed from the Agent Leads menu AND from the Google Sheet.`)) return;
+    setDeleting(true);
+    try {
+      const results = await Promise.all(
+        selectedIds.map((id) =>
+          fetch(`/api/integrations/google-sheets/buffer/${id}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` },
+          })
+        )
+      );
+      const okCount = results.filter((r) => r.ok).length;
+      setBufferRows((prev) => prev.filter((r) => !selectedIds.includes(r.id)));
+      setSelectedIds([]);
+      showToast(okCount > 0 ? `${okCount} lead(s) deleted.` : 'Failed to delete selected leads.');
+    } catch (err) {
+      showToast('Network error during bulk delete.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const toggleSelectAll = (filtered: AgentLeadRow[]) => {
     const unsyncedFiltered = filtered.filter((r) => r.synced === 0);
     const allSelected = unsyncedFiltered.length > 0 && unsyncedFiltered.every((r) => selectedIds.includes(r.id));
@@ -307,7 +363,7 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
 
   // Helper to extract or display URLs / contact details
   const renderContactSource = (text?: string) => {
-    if (!text) return <span className="text-slate-400 italic">None specified</span>;
+    if (!text) return <span className="text-slate-400 dark:text-slate-500 italic">None specified</span>;
 
     // Detect website url
     const urlMatch = text.match(/(https?:\/\/[^\s]+|www\.[^\s]+|[a-zA-Z0-9-]+\.[a-zA-Z]{2,}(?:\/[^\s]*)?)/i);
@@ -321,31 +377,31 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
             href={urlMatch[0].startsWith('http') ? urlMatch[0] : `https://${urlMatch[0]}`}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1 font-medium text-indigo-600 hover:text-indigo-800 hover:underline max-w-[200px] truncate"
+            className="inline-flex items-center gap-1 font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 hover:underline max-w-[200px] truncate"
             title={urlMatch[0]}
           >
-            <Globe className="h-3 w-3 shrink-0 text-slate-400" />
+            <Globe className="h-3 w-3 shrink-0 text-slate-400 dark:text-slate-500" />
             <span className="truncate">{urlMatch[0]}</span>
             <ExternalLink className="h-2.5 w-2.5 shrink-0 opacity-60" />
           </a>
         )}
         {phoneMatch && (
-          <span className="inline-flex items-center gap-1 text-slate-700">
-            <Phone className="h-3 w-3 shrink-0 text-slate-400" />
+          <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200">
+            <Phone className="h-3 w-3 shrink-0 text-slate-400 dark:text-slate-500" />
             <span>{phoneMatch[0]}</span>
           </span>
         )}
         {emailMatch && (
           <a
             href={`mailto:${emailMatch[0]}`}
-            className="inline-flex items-center gap-1 text-slate-600 hover:text-indigo-600 truncate"
+            className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 truncate"
           >
-            <Mail className="h-3 w-3 shrink-0 text-slate-400" />
+            <Mail className="h-3 w-3 shrink-0 text-slate-400 dark:text-slate-500" />
             <span className="truncate">{emailMatch[0]}</span>
           </a>
         )}
         {!urlMatch && !phoneMatch && !emailMatch && (
-          <span className="text-slate-700 line-clamp-2" title={text}>
+          <span className="text-slate-700 dark:text-slate-200 line-clamp-2" title={text}>
             {text}
           </span>
         )}
@@ -379,35 +435,38 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
   const syncedCount = bufferRows.filter((r) => r.synced === 1).length;
   const totalValue = bufferRows.reduce((acc, curr) => acc + (curr.estimated_value || 0), 0);
 
+  // The selected subset used by the "Analyze selection" panel.
+  const selectedRows = bufferRows.filter((r) => selectedIds.includes(r.id));
+
   return (
     <div className="space-y-6">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800 shadow-lg animate-in fade-in slide-in-from-bottom-2">
-          <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-3 text-xs font-semibold text-emerald-800 dark:text-emerald-200 shadow-lg animate-in fade-in slide-in-from-bottom-2">
+          <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
           <span>{toastMessage}</span>
         </div>
       )}
 
       {/* Top Header & Google Sheet Connection Ribbon */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-5">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-700 pb-5">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-600 text-white shadow-xs">
               <FileSpreadsheet className="h-5 w-5" />
             </div>
-            <h1 className="text-xl font-bold tracking-tight text-slate-900">Agent Leads</h1>
-            <div className="flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 border border-emerald-200">
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">Agent Leads</h1>
+            <div className="flex items-center gap-1.5 rounded-full bg-emerald-50 dark:bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
               <span>Google Sheet: <strong>{config?.sheet_name || 'Leads'}</strong></span>
               <span className="text-emerald-400">/</span>
               <span>Worksheet: <strong>{config?.worksheet_name || 'sheet 1'}</strong></span>
             </div>
-            <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-xs font-semibold text-indigo-700">
+            <span className="rounded-full bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-500/30 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
               Admin Exclusive
             </span>
           </div>
-          <p className="mt-1 text-xs text-slate-500 max-w-2xl">
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 max-w-2xl">
             Live inbound agent leads captured from spreadsheet <strong>"{config?.sheet_name || 'Leads'}"</strong>, worksheet <strong>"{config?.worksheet_name || 'sheet 1'}"</strong>. Review prospective deals and add them directly into your active CRM pipeline to work on.
           </p>
         </div>
@@ -438,19 +497,19 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
           <button
             onClick={() => setShowAddModal(true)}
             id="agent-leads-new-row-btn"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shadow-2xs"
           >
-            <Plus className="h-3.5 w-3.5 text-slate-500" />
+            <Plus className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
             <span>Add Sheet Lead</span>
           </button>
 
           <button
             onClick={() => setShowImportModal(true)}
             id="agent-leads-import-csv-btn"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shadow-2xs"
             title="Paste CSV or Google Sheet rows directly"
           >
-            <UploadCloud className="h-3.5 w-3.5 text-slate-500" />
+            <UploadCloud className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
             <span>Paste / Import Rows</span>
           </button>
 
@@ -458,7 +517,7 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
             onClick={fetchSheetsData}
             disabled={loading}
             id="agent-leads-refresh-btn"
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-2 text-xs text-slate-600 hover:bg-slate-50 transition-colors shadow-2xs"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shadow-2xs"
             title="Refresh Google Sheet Leads"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-indigo-600' : ''}`} />
@@ -469,10 +528,10 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
               href={config.sheet_url}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 transition-colors shadow-2xs"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shadow-2xs"
               title="Open Spreadsheet in Google Sheets"
             >
-              <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
+              <ExternalLink className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
               <span className="hidden sm:inline">Open Sheet</span>
             </a>
           )}
@@ -482,7 +541,7 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
             <button
               onClick={() => setShowHideConfirm(true)}
               id="agent-leads-hide-menu-btn"
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-50 transition-colors shadow-2xs"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shadow-2xs"
               title="Hide Agent Leads Menu from Sidebar"
             >
               <EyeOff className="h-3.5 w-3.5" />
@@ -495,25 +554,25 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
       {/* Confirmation Modal to Hide Menu */}
       {showHideConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95">
+          <div className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 p-6 shadow-xl border border-slate-200 dark:border-slate-700 space-y-4 animate-in fade-in zoom-in-95">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 text-amber-600">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400">
                 <EyeOff className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-slate-900">Hide Agent Leads Menu?</h3>
-                <p className="text-xs text-slate-500">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Hide Agent Leads Menu?</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   This will remove the "Agent Leads" item from the left sidebar until you add it back from the Leads page.
                 </p>
               </div>
             </div>
-            <p className="text-xs text-slate-600 rounded-lg bg-slate-50 p-3 border border-slate-200">
+            <p className="text-xs text-slate-600 dark:text-slate-300 rounded-lg bg-slate-50 dark:bg-slate-800/50 p-3 border border-slate-200 dark:border-slate-700">
               Your Google Sheet connection to <strong>"Leads"</strong> (worksheet <strong>"sheet 1"</strong>) and all lead data will remain completely intact.
             </p>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 onClick={() => setShowHideConfirm(false)}
-                className="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                className="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
               >
                 Cancel
               </button>
@@ -536,81 +595,81 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
 
       {/* Metric Cards Banner */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Google Sheet Rows</span>
-            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-emerald-50 text-emerald-600">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Google Sheet Rows</span>
+            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
               <FileSpreadsheet className="h-3.5 w-3.5" />
             </span>
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-slate-900">{bufferRows.length}</span>
-            <span className="text-[11px] text-slate-400">worksheet "sheet 1"</span>
+            <span className="text-2xl font-bold text-slate-900 dark:text-white">{bufferRows.length}</span>
+            <span className="text-[11px] text-slate-400 dark:text-slate-500">worksheet "sheet 1"</span>
           </div>
         </div>
 
-        <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 shadow-2xs">
+        <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50/40 p-4 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-amber-800">Pending to Work On</span>
-            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-amber-100 text-amber-700">
+            <span className="text-xs font-medium text-amber-800 dark:text-amber-200">Pending to Work On</span>
+            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300">
               <Clock className="h-3.5 w-3.5" />
             </span>
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-bold text-amber-900">{pendingCount}</span>
-            <span className="text-[11px] text-amber-700">Ready to assign & work</span>
+            <span className="text-[11px] text-amber-700 dark:text-amber-300">Ready to assign & work</span>
           </div>
         </div>
 
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-2xs">
+        <div className="rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/40 p-4 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-emerald-800">Active in CRM Pipeline</span>
-            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-emerald-100 text-emerald-700">
+            <span className="text-xs font-medium text-emerald-800 dark:text-emerald-200">Active in CRM Pipeline</span>
+            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
               <CheckCircle2 className="h-3.5 w-3.5" />
             </span>
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-bold text-emerald-900">{syncedCount}</span>
-            <span className="text-[11px] text-emerald-700">Inbound leads converted</span>
+            <span className="text-[11px] text-emerald-700 dark:text-emerald-300">Inbound leads converted</span>
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Sheet Pipeline Value</span>
-            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-indigo-50 text-indigo-600">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Sheet Pipeline Value</span>
+            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
               <DollarSign className="h-3.5 w-3.5" />
             </span>
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-slate-900">${totalValue.toLocaleString()}</span>
-            <span className="text-[11px] text-slate-400">Total potential</span>
+            <span className="text-2xl font-bold text-slate-900 dark:text-white">${totalValue.toLocaleString()}</span>
+            <span className="text-[11px] text-slate-400 dark:text-slate-500">Total potential</span>
           </div>
         </div>
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-2xs">
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 shadow-2xs">
         <div className="relative w-full sm:w-80">
-          <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+          <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search by ID, Name, Contact, or Features..."
-            className="w-full rounded-lg border border-slate-200 pl-8 pr-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            className="w-full rounded-lg border border-slate-200 dark:border-slate-700 pl-8 pr-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
           />
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           {/* Status Filter */}
-          <div className="flex items-center gap-1.5 text-xs text-slate-500">
-            <Filter className="h-3.5 w-3.5 text-slate-400" />
+          <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+            <Filter className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
             <span className="text-[11px] font-medium">Status:</span>
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 focus:border-indigo-500 focus:outline-none"
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs text-slate-700 dark:text-slate-200 focus:border-indigo-500 focus:outline-none"
             >
               <option value="all">All ({bufferRows.length})</option>
               <option value="unsynced">Ready to Work On ({pendingCount})</option>
@@ -619,13 +678,13 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
           </div>
 
           {/* Mark Lead Filter */}
-          <div className="flex items-center gap-1.5 text-xs text-slate-500">
-            <Tag className="h-3.5 w-3.5 text-slate-400" />
+          <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+            <Tag className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
             <span className="text-[11px] font-medium">Mark:</span>
             <select
               value={markFilter}
               onChange={(e) => setMarkFilter(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 focus:border-indigo-500 focus:outline-none"
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs text-slate-700 dark:text-slate-200 focus:border-indigo-500 focus:outline-none"
             >
               <option value="all">All Marks</option>
               <option value="Qualified">Qualified</option>
@@ -634,22 +693,86 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
           </div>
 
           {selectedIds.length > 0 && (
-            <button
-              onClick={() => handleAddToWorkOn(selectedIds)}
-              disabled={syncing}
-              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700 shadow-2xs"
-            >
-              <span>Add ({selectedIds.length}) to Work On</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                {selectedIds.length} selected
+              </span>
+              <button
+                onClick={() => setShowSelectionAnalysis((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1 text-xs font-semibold text-white hover:bg-indigo-700 shadow-2xs"
+                title="Show cards & breakdown of only the selected leads"
+              >
+                <BarChart3 className="h-3 w-3" />
+                {showSelectionAnalysis ? 'Hide analysis' : 'Analyze selection'}
+              </button>
+              <button
+                onClick={() => handleAddToWorkOn(selectedIds)}
+                disabled={syncing}
+                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700 shadow-2xs disabled:opacity-50"
+              >
+                <span>Add ({selectedIds.length}) to Work On</span>
+              </button>
+              <button
+                onClick={handleBulkDelete}
+                disabled={deleting}
+                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-white dark:bg-slate-900 px-3 py-1 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-500/10 shadow-2xs disabled:opacity-50"
+                title="Delete all selected leads (removes them from the Google Sheet too)"
+              >
+                <Trash2 className="h-3 w-3" />
+                {deleting ? 'Deleting…' : 'Delete selected'}
+              </button>
+              <button
+                onClick={() => { setSelectedIds([]); setShowSelectionAnalysis(false); }}
+                className="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                Clear
+              </button>
+            </div>
           )}
         </div>
       </div>
 
+      {/* Analysis of ONLY the selected agent leads. */}
+      {showSelectionAnalysis && selectedIds.length > 0 && (
+        <div className="rounded-xl border border-indigo-200 dark:border-indigo-500/30 bg-white dark:bg-slate-900 p-4 shadow-2xs space-y-3">
+          <div className="flex items-center gap-2">
+            <BarChart3 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              Selection analysis · {selectedRows.length} lead{selectedRows.length === 1 ? '' : 's'}
+            </h3>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40 p-3">
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Selected</span>
+              <div className="mt-1 text-xl font-bold text-slate-900 dark:text-white">{selectedRows.length}</div>
+            </div>
+            <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40 p-3">
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Est. value</span>
+              <div className="mt-1 text-xl font-bold text-emerald-700 dark:text-emerald-300">
+                ${selectedRows.reduce((a, r) => a + (r.estimated_value || 0), 0).toLocaleString()}
+              </div>
+            </div>
+            <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40 p-3">
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Qualified</span>
+              <div className="mt-1 text-xl font-bold text-slate-900 dark:text-white">
+                {selectedRows.filter((r) => (r.mark_lead || '').toLowerCase().includes('qualified')).length}
+              </div>
+            </div>
+            <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40 p-3">
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Ready to work on</span>
+              <div className="mt-1 text-xl font-bold text-amber-700 dark:text-amber-300">
+                {selectedRows.filter((r) => r.synced === 0).length}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Leads Table displaying user's columns: ID, Date, Name, Contact Source, Main Features, Mark Lead */}
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
+      <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xs">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-slate-600">
-            <thead className="border-b border-slate-200 bg-slate-50/75 text-[11px] font-semibold text-slate-700 uppercase tracking-wider">
+          <table className="w-full text-left text-xs text-slate-600 dark:text-slate-300">
+            <thead className="border-b border-slate-200 dark:border-slate-700 bg-slate-50/75 text-[11px] font-semibold text-slate-700 dark:text-slate-200 uppercase tracking-wider">
               <tr>
                 <th className="w-10 px-3 py-3 text-center">
                   <input
@@ -661,7 +784,7 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
                         .every((r) => selectedIds.includes(r.id))
                     }
                     onChange={() => toggleSelectAll(filteredRows)}
-                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    className="rounded border-slate-300 dark:border-slate-600 text-indigo-600 dark:text-indigo-400 focus:ring-indigo-500"
                     title="Select all pending leads"
                   />
                 </th>
@@ -674,23 +797,23 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
                 <th className="w-32 px-3 py-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-400">
+                  <td colSpan={8} className="py-12 text-center text-slate-400 dark:text-slate-500">
                     <div className="flex flex-col items-center justify-center gap-2">
-                      <RefreshCw className="h-5 w-5 animate-spin text-emerald-600" />
+                      <RefreshCw className="h-5 w-5 animate-spin text-emerald-600 dark:text-emerald-400" />
                       <span>Reading Google Sheet "Leads", worksheet "sheet 1"...</span>
                     </div>
                   </td>
                 </tr>
               ) : filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-500">
+                  <td colSpan={8} className="py-12 text-center text-slate-500 dark:text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <FileSpreadsheet className="h-8 w-8 text-slate-300" />
-                      <p className="font-semibold text-slate-700">No leads found in this view</p>
-                      <p className="text-xs text-slate-400 max-w-md">
+                      <p className="font-semibold text-slate-700 dark:text-slate-200">No leads found in this view</p>
+                      <p className="text-xs text-slate-400 dark:text-slate-500 max-w-md">
                         Try adjusting your search query or filters, or add a new prospective client directly to worksheet "sheet 1".
                       </p>
                       <div className="flex items-center gap-2 mt-2">
@@ -703,7 +826,7 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
                         </button>
                         <button
                           onClick={() => setShowImportModal(true)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                         >
                           <UploadCloud className="h-3.5 w-3.5" />
                           <span>Import Rows</span>
@@ -732,19 +855,19 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
                             type="checkbox"
                             checked={isSelected}
                             onChange={() => toggleSelect(row.id)}
-                            className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                            className="rounded border-slate-300 dark:border-slate-600 text-emerald-600 dark:text-emerald-400 focus:ring-emerald-500"
                           />
                         ) : (
-                          <CheckCircle2 className="h-4 w-4 text-emerald-600 mx-auto" title="Already added to CRM" />
+                          <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 mx-auto" title="Already added to CRM" />
                         )}
                       </td>
 
                       {/* ID & Date */}
                       <td className="px-3 py-3">
-                        <div className="font-mono font-semibold text-slate-800 text-[11px]">
+                        <div className="font-mono font-semibold text-slate-800 dark:text-slate-100 text-[11px]">
                           {row.sheet_row_id || `#${row.id}`}
                         </div>
-                        <div className="flex items-center gap-1 text-[10px] text-slate-400 mt-0.5">
+                        <div className="flex items-center gap-1 text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">
                           <Calendar className="h-2.5 w-2.5" />
                           <span>{row.date || 'Sep 20, 2026'}</span>
                         </div>
@@ -752,12 +875,12 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
 
                       {/* Name / Business */}
                       <td className="px-4 py-3">
-                        <div className="font-semibold text-slate-900 group-hover:text-indigo-600 transition-colors">
+                        <div className="font-semibold text-slate-900 dark:text-white group-hover:text-indigo-600 transition-colors">
                           {row.name}
                         </div>
                         {row.company && row.company !== row.name && (
-                          <div className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
-                            <Building2 className="h-3 w-3 text-slate-400 shrink-0" />
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5">
+                            <Building2 className="h-3 w-3 text-slate-400 dark:text-slate-500 shrink-0" />
                             <span>{row.company}</span>
                           </div>
                         )}
@@ -775,10 +898,10 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
                           className="cursor-pointer group/feat hover:bg-slate-100/70 rounded p-1 -m-1 transition-colors"
                           title="Click to view full lead profile & features"
                         >
-                          <p className="line-clamp-2 text-[11px] text-slate-700 leading-relaxed">
+                          <p className="line-clamp-2 text-[11px] text-slate-700 dark:text-slate-200 leading-relaxed">
                             {row.main_features || row.message || 'No additional features specified in sheet.'}
                           </p>
-                          <span className="text-[10px] text-indigo-600 font-medium group-hover/feat:underline inline-flex items-center gap-0.5 mt-0.5">
+                          <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-medium group-hover/feat:underline inline-flex items-center gap-0.5 mt-0.5">
                             <span>Details</span>
                             <ChevronRight className="h-2.5 w-2.5" />
                           </span>
@@ -791,8 +914,8 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
                           <span
                             className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                               isQualified
-                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                                : 'bg-amber-100 text-amber-800 border border-amber-200'
+                                ? 'bg-emerald-100 text-emerald-800 dark:text-emerald-200 border border-emerald-200'
+                                : 'bg-amber-100 text-amber-800 dark:text-amber-200 border border-amber-200'
                             }`}
                           >
                             <span
@@ -803,20 +926,20 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
                             <span>{row.mark_lead}</span>
                           </span>
                         ) : (
-                          <span className="text-slate-400 text-[11px] italic">Unmarked</span>
+                          <span className="text-slate-400 dark:text-slate-500 text-[11px] italic">Unmarked</span>
                         )}
                       </td>
 
                       {/* Pipeline Status */}
                       <td className="px-3 py-3">
                         {isSynced ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                            <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-200">
+                            <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
                             <span>Active in Leads</span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
-                            <Clock className="h-3 w-3 text-amber-600" />
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+                            <Clock className="h-3 w-3 text-amber-600 dark:text-amber-400" />
                             <span>Ready to Work On</span>
                           </span>
                         )}
@@ -839,17 +962,17 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
                           ) : (
                             <button
                               onClick={() => onNavigate('leads')}
-                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 transition-colors"
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                               title="View in CRM Leads Pipeline"
                             >
                               <span>View in Leads</span>
-                              <ArrowUpRight className="h-3 w-3 text-slate-400" />
+                              <ArrowUpRight className="h-3 w-3 text-slate-400 dark:text-slate-500" />
                             </button>
                           )}
 
                           <button
                             onClick={() => setSelectedLeadDetail(row)}
-                            className="rounded p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                            className="rounded p-1 text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
                             title="Inspect complete sheet record"
                           >
                             <Info className="h-3.5 w-3.5" />
@@ -857,7 +980,7 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
 
                           <button
                             onClick={() => handleDeleteRow(row.id)}
-                            className="rounded p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                            className="rounded p-1 text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
                             title="Delete from sheet buffer"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -873,7 +996,7 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
         </div>
 
         {/* Footer info */}
-        <div className="flex flex-col sm:flex-row items-center justify-between border-t border-slate-200 bg-slate-50/50 px-4 py-3 text-xs text-slate-500">
+        <div className="flex flex-col sm:flex-row items-center justify-between border-t border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/30 px-4 py-3 text-xs text-slate-500 dark:text-slate-400">
           <div className="flex items-center gap-2">
             <span className="h-2 w-2 rounded-full bg-emerald-500" />
             <span>
@@ -889,15 +1012,15 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
       {/* LEAD DETAIL MODAL / DRAWER */}
       {selectedLeadDetail && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="w-full max-w-xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-6 py-4">
+          <div className="w-full max-w-xl rounded-2xl bg-white dark:bg-slate-900 shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800/60 bg-slate-50/80 dark:bg-slate-800/60 px-6 py-4">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700 font-bold text-xs">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold text-xs">
                   {selectedLeadDetail.sheet_row_id || `#${selectedLeadDetail.id}`}
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">{selectedLeadDetail.name}</h3>
-                  <p className="text-xs text-slate-500 flex items-center gap-2">
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">{selectedLeadDetail.name}</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2">
                     <span>Date: {selectedLeadDetail.date || 'Sep 20, 2026'}</span>
                     <span>•</span>
                     <span>Sheet: "{config?.sheet_name || 'Leads'}"</span>
@@ -906,7 +1029,7 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
               </div>
               <button
                 onClick={() => setSelectedLeadDetail(null)}
-                className="rounded-lg p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+                className="rounded-lg p-1.5 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -914,21 +1037,21 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
 
             <div className="p-6 space-y-4 max-h-[75vh] overflow-y-auto text-xs">
               {/* Status & Mark Bar */}
-              <div className="flex items-center justify-between bg-slate-50 p-3 rounded-xl border border-slate-200">
+              <div className="flex items-center justify-between bg-slate-50 dark:bg-slate-800/50 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
                 <div className="flex items-center gap-2">
-                  <span className="text-slate-500 font-medium">Mark Lead:</span>
-                  <span className="font-semibold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full">
+                  <span className="text-slate-500 dark:text-slate-400 font-medium">Mark Lead:</span>
+                  <span className="font-semibold text-emerald-800 dark:text-emerald-200 bg-emerald-100 dark:bg-emerald-500/15 px-2 py-0.5 rounded-full">
                     {selectedLeadDetail.mark_lead || 'Qualified'}
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-slate-500 font-medium">Pipeline:</span>
+                  <span className="text-slate-500 dark:text-slate-400 font-medium">Pipeline:</span>
                   {selectedLeadDetail.synced === 1 ? (
-                    <span className="text-emerald-700 font-semibold flex items-center gap-1">
+                    <span className="text-emerald-700 dark:text-emerald-300 font-semibold flex items-center gap-1">
                       <CheckCircle2 className="h-3.5 w-3.5" /> Active in CRM
                     </span>
                   ) : (
-                    <span className="text-amber-700 font-semibold flex items-center gap-1">
+                    <span className="text-amber-700 dark:text-amber-300 font-semibold flex items-center gap-1">
                       <Clock className="h-3.5 w-3.5" /> Ready to Work On
                     </span>
                   )}
@@ -937,44 +1060,44 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
 
               {/* Contact Source Full */}
               <div>
-                <h4 className="font-semibold text-slate-900 uppercase tracking-wider text-[11px] mb-1.5 flex items-center gap-1.5">
-                  <Globe className="h-3.5 w-3.5 text-indigo-600" />
+                <h4 className="font-semibold text-slate-900 dark:text-white uppercase tracking-wider text-[11px] mb-1.5 flex items-center gap-1.5">
+                  <Globe className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
                   <span>Contact Source</span>
                 </h4>
-                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-slate-800 font-mono text-[11px] whitespace-pre-wrap break-all">
+                <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 font-mono text-[11px] whitespace-pre-wrap break-all">
                   {selectedLeadDetail.contact_source || 'No contact source recorded in Google Sheet.'}
                 </div>
               </div>
 
               {/* Main Features Full */}
               <div>
-                <h4 className="font-semibold text-slate-900 uppercase tracking-wider text-[11px] mb-1.5 flex items-center gap-1.5">
-                  <FileText className="h-3.5 w-3.5 text-emerald-600" />
+                <h4 className="font-semibold text-slate-900 dark:text-white uppercase tracking-wider text-[11px] mb-1.5 flex items-center gap-1.5">
+                  <FileText className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                   <span>Main Features & Profile</span>
                 </h4>
-                <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-slate-800 leading-relaxed whitespace-pre-wrap text-xs">
+                <div className="p-4 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-wrap text-xs">
                   {selectedLeadDetail.main_features || selectedLeadDetail.message || 'No additional features provided.'}
                 </div>
               </div>
 
               {/* Extracted Details */}
               <div className="grid grid-cols-2 gap-3 pt-2">
-                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
-                  <span className="text-slate-400 block text-[10px] uppercase font-semibold">Email</span>
-                  <span className="font-semibold text-slate-800">{selectedLeadDetail.email || 'Auto-parsed from text'}</span>
+                <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700">
+                  <span className="text-slate-400 dark:text-slate-500 block text-[10px] uppercase font-semibold">Email</span>
+                  <span className="font-semibold text-slate-800 dark:text-slate-100">{selectedLeadDetail.email || 'Auto-parsed from text'}</span>
                 </div>
-                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
-                  <span className="text-slate-400 block text-[10px] uppercase font-semibold">Phone</span>
-                  <span className="font-semibold text-slate-800">{selectedLeadDetail.phone || 'Auto-parsed from text'}</span>
+                <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-200 dark:border-slate-700">
+                  <span className="text-slate-400 dark:text-slate-500 block text-[10px] uppercase font-semibold">Phone</span>
+                  <span className="font-semibold text-slate-800 dark:text-slate-100">{selectedLeadDetail.phone || 'Auto-parsed from text'}</span>
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/50 px-6 py-3.5">
+            <div className="flex items-center justify-between border-t border-slate-100 dark:border-slate-800/60 bg-slate-50/50 dark:bg-slate-800/30 px-6 py-3.5">
               <button
                 type="button"
                 onClick={() => setSelectedLeadDetail(null)}
-                className="rounded-lg px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200"
+                className="rounded-lg px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
               >
                 Close
               </button>
@@ -1013,28 +1136,28 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
       {/* CSV / TAB SEPARATED BATCH IMPORT MODAL */}
       {showImportModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="w-full max-w-xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-6 py-4">
+          <div className="w-full max-w-xl rounded-2xl bg-white dark:bg-slate-900 shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800/60 bg-slate-50/80 dark:bg-slate-800/60 px-6 py-4">
               <div className="flex items-center gap-2">
-                <UploadCloud className="h-5 w-5 text-emerald-600" />
-                <h3 className="text-sm font-bold text-slate-900">
+                <UploadCloud className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                   Paste / Import Rows into Sheet 1
                 </h3>
               </div>
               <button
                 onClick={() => setShowImportModal(false)}
-                className="rounded-lg p-1 text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+                className="rounded-lg p-1 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <div className="p-6 space-y-4">
-              <p className="text-xs text-slate-600">
+              <p className="text-xs text-slate-600 dark:text-slate-300">
                 Paste rows copied directly from Google Sheet <strong>"Leads"</strong> (worksheet <strong>"sheet 1"</strong>). Supports Tab-delimited (copy-paste from spreadsheet cells) or CSV format.
               </p>
 
-              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-[11px] text-slate-600 font-mono">
+              <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 font-mono">
                 Expected columns: <strong>ID | Date | Name | Contact Source | Main Features | Mark Lead</strong>
               </div>
 
@@ -1043,14 +1166,14 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
                 value={csvText}
                 onChange={(e) => setCsvText(e.target.value)}
                 placeholder={`1\tSep 20, 2026\tWassan Dental Specialty Center\thttps://wassandental.com\tSpecialized Dental Care\tQualified\n2\tSep 20, 2026\tSmile Dental Clinic\thttps://smiledental.com\tFull-mouth Rehabilitation\tQualified`}
-                className="w-full rounded-xl border border-slate-300 p-3 font-mono text-xs text-slate-800 placeholder-slate-400 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-600 p-3 font-mono text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:border-indigo-500 focus:outline-none"
               />
 
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/60">
                 <button
                   type="button"
                   onClick={() => setShowImportModal(false)}
-                  className="rounded-lg px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                  className="rounded-lg px-3.5 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
                 >
                   Cancel
                 </button>
@@ -1072,30 +1195,30 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
       {/* Add Lead to Google Sheet Modal */}
       {showAddModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/60 px-5 py-3.5">
+          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800/60 bg-slate-50/60 dark:bg-slate-800/40 px-5 py-3.5">
               <div className="flex items-center gap-2">
-                <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
-                <h3 className="text-sm font-bold text-slate-900">
+                <FileSpreadsheet className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                   Add Lead to Google Sheet "{config?.sheet_name || 'Leads'}"
                 </h3>
               </div>
               <button
                 onClick={() => setShowAddModal(false)}
-                className="rounded-lg p-1 text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+                className="rounded-lg p-1 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <form onSubmit={handleCreateSheetLead} className="p-5 space-y-4">
-              <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-800">
+              <div className="rounded-lg bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 p-3 text-xs text-emerald-800 dark:text-emerald-200">
                 New row will be inserted into worksheet <strong>"{config?.worksheet_name || 'sheet 1'}"</strong>. You can immediately review and add it to the active CRM leads pipeline.
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                     Row ID
                   </label>
                   <input
@@ -1103,12 +1226,12 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
                     value={newLead.sheet_row_id}
                     onChange={(e) => setNewLead({ ...newLead, sheet_row_id: e.target.value })}
                     placeholder="e.g. 1, 2, or LEAD-001"
-                    className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                     Date
                   </label>
                   <input
@@ -1116,12 +1239,12 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
                     value={newLead.date}
                     onChange={(e) => setNewLead({ ...newLead, date: e.target.value })}
                     placeholder="e.g. Sep 20, 2026"
-                    className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                     Name / Clinic / Business Name *
                   </label>
                   <input
@@ -1130,12 +1253,12 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
                     value={newLead.name}
                     onChange={(e) => setNewLead({ ...newLead, name: e.target.value })}
                     placeholder="e.g. Wassan Dental Specialty Center"
-                    className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                     Contact Source (URL, Phone, Address)
                   </label>
                   <input
@@ -1143,12 +1266,12 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
                     value={newLead.contact_source}
                     onChange={(e) => setNewLead({ ...newLead, contact_source: e.target.value })}
                     placeholder="e.g. https://wassandental.com, +968 2458 3333"
-                    className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                     Main Features
                   </label>
                   <textarea
@@ -1156,18 +1279,18 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
                     value={newLead.main_features}
                     onChange={(e) => setNewLead({ ...newLead, main_features: e.target.value })}
                     placeholder="e.g. Specialized Dental Care, Orthodontics, Cosmetic Dentistry, Award-winning clinic..."
-                    className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                     Mark Lead
                   </label>
                   <select
                     value={newLead.mark_lead}
                     onChange={(e) => setNewLead({ ...newLead, mark_lead: e.target.value })}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none bg-white"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none bg-white dark:bg-slate-900"
                   >
                     <option value="Qualified">Qualified</option>
                     <option value="Warm Lead">Warm Lead</option>
@@ -1175,23 +1298,23 @@ export const AgentLeadsPage: React.FC<AgentLeadsPageProps> = ({ onNavigate, onTo
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                     Estimated Deal Value ($)
                   </label>
                   <input
                     type="number"
                     value={newLead.estimated_value}
                     onChange={(e) => setNewLead({ ...newLead, estimated_value: Number(e.target.value) })}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/60">
                 <button
                   type="button"
                   onClick={() => setShowAddModal(false)}
-                  className="rounded-lg px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                  className="rounded-lg px-3.5 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
                 >
                   Cancel
                 </button>

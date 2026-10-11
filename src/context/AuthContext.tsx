@@ -1,5 +1,38 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useCallback, useContext, useState, useEffect } from 'react';
 import { User } from '../types';
+
+type Theme = 'light' | 'dark';
+
+interface ThemeContextType {
+  theme: Theme;
+  toggleTheme: () => void;
+}
+
+const ThemeContext = createContext<ThemeContextType>({ theme: 'light', toggleTheme: () => {} });
+
+export const useTheme = () => useContext(ThemeContext);
+
+export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [theme, setTheme] = useState<Theme>(() => {
+    if (typeof window === 'undefined') return 'light';
+    return (localStorage.getItem('leadtrack_theme') as Theme) || 'light';
+  });
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('dark', theme === 'dark');
+    root.style.colorScheme = theme;
+    localStorage.setItem('leadtrack_theme', theme);
+  }, [theme]);
+
+  const toggleTheme = useCallback(
+    () => setTheme((t) => (t === 'dark' ? 'light' : 'dark')),
+    []
+  );
+
+  return <ThemeContext.Provider value={{ theme, toggleTheme }}>{children}</ThemeContext.Provider>;
+};
+
 
 interface AuthContextType {
   user: User | null;
@@ -8,6 +41,7 @@ interface AuthContextType {
   isLoading: boolean;
   loading: boolean;
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  switchUser: (userId: number) => Promise<{ success: boolean; error?: string }>;
   logout: () => void;
   refreshUser: () => Promise<void>;
   authFetch: (url: string, options?: RequestInit) => Promise<Response>;
@@ -27,15 +61,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return Boolean(localStorage.getItem('crm_token'));
   });
 
-  const authFetch = async (url: string, options: RequestInit = {}) => {
+  const authFetch = useCallback(async (url: string, options: RequestInit = {}) => {
     const headers = new Headers(options.headers || {});
+    // Never serve a cached API response: refresh/back-button must show live
+    // server data, never a stale copy. Preserves the caller's method/body.
+    headers.set('Cache-Control', 'no-store');
+    headers.set('Pragma', 'no-cache');
     if (token) {
       headers.set('Authorization', `Bearer ${token}`);
     }
-    return fetch(url, { ...options, headers });
-  };
+    return fetch(url, { ...options, headers, cache: 'no-store' });
+  }, [token]);
 
-  const refreshUser = async () => {
+  const logout = useCallback(() => {
+    setToken(null);
+    setUser(null);
+    localStorage.removeItem('crm_token');
+    localStorage.removeItem('crm_user');
+  }, []);
+
+  const refreshUser = useCallback(async () => {
     if (!token) {
       setUser(null);
       setIsLoading(false);
@@ -56,11 +101,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [token, authFetch, logout]);
 
   useEffect(() => {
-    refreshUser();
-  }, [token]);
+    void refreshUser();
+  }, [refreshUser]);
 
   const login = async (email: string, password: string) => {
     try {
@@ -85,11 +130,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const logout = () => {
-    setToken(null);
-    setUser(null);
-    localStorage.removeItem('crm_token');
-    localStorage.removeItem('crm_user');
+  // Switch the active session to another staff member (admin only, enforced
+  // server-side). Lets the top-bar switcher list every employee without the
+  // client ever needing to know their password.
+  const switchUser = async (userId: number) => {
+    try {
+      const res = await authFetch('/api/users/switch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: userId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { success: false, error: data.error || 'Unable to switch account' };
+      }
+      setToken(data.token);
+      setUser(data.user);
+      localStorage.setItem('crm_token', data.token);
+      localStorage.setItem('crm_user', JSON.stringify(data.user));
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: 'Network error. Please try again.' };
+    }
   };
 
   const isAuthenticated = Boolean(user && token);
@@ -103,6 +165,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isLoading,
         loading: isLoading,
         login,
+        switchUser,
         logout,
         refreshUser,
         authFetch,

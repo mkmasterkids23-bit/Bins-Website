@@ -13,8 +13,13 @@ import {
   Briefcase,
   AlertCircle,
   MoreHorizontal,
+  LayoutGrid,
+  List,
+  Table2,
+  KanbanSquare,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { scopeMatches, subscribeDataChanged } from '../utils/liveSync';
 import { Lead, LeadStatus, User as UserType } from '../types';
 
 interface DealsPageProps {
@@ -36,6 +41,18 @@ export const DealsPage: React.FC<DealsPageProps> = ({ onNavigate }) => {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Deals can be inspected four ways. Kanban is the default because it is
+  // the primary way the team moves deals between stages.
+  type DealsViewMode = 'kanban' | 'list' | 'table' | 'card';
+  const [viewMode, setViewMode] = useState<DealsViewMode>('kanban');
+
+  const VIEW_OPTIONS: { id: DealsViewMode; label: string; icon: typeof KanbanSquare }[] = [
+    { id: 'kanban', label: 'Kanban', icon: KanbanSquare },
+    { id: 'list', label: 'List', icon: List },
+    { id: 'table', label: 'Table', icon: Table2 },
+    { id: 'card', label: 'Cards', icon: LayoutGrid },
+  ];
 
   // New deal modal
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -69,6 +86,14 @@ export const DealsPage: React.FC<DealsPageProps> = ({ onNavigate }) => {
   useEffect(() => {
     fetchDeals();
   }, []);
+
+  useEffect(
+    () =>
+      subscribeDataChanged((scope) => {
+        if (scopeMatches(scope, ['leads', 'staff'])) fetchDeals();
+      }),
+    [authFetch]
+  );
 
   const handleStageChange = async (leadId: number, newStatus: LeadStatus) => {
     try {
@@ -153,22 +178,47 @@ export const DealsPage: React.FC<DealsPageProps> = ({ onNavigate }) => {
       {/* Header & Controls */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Deals Pipeline</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Deals Pipeline</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
             Manage opportunities across pipeline stages. Total pipeline: ${totalDealsValue.toLocaleString()}
           </p>
         </div>
 
         <div className="flex items-center gap-3">
+          {/* View mode toggle: Kanban / List / Table / Cards */}
+          <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5 shadow-xs">
+            {VIEW_OPTIONS.map((opt) => {
+              const Icon = opt.icon;
+              const active = viewMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  onClick={() => setViewMode(opt.id)}
+                  title={`${opt.label} view`}
+                  id={`deals-view-${opt.id}`}
+                  aria-pressed={active}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                    active
+                      ? 'bg-indigo-50 text-indigo-700'
+                      : 'text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-800'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
           {/* Search bar */}
           <div className="relative w-64">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400 dark:text-slate-500" />
             <input
               type="text"
               placeholder="Search deals or company..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 shadow-xs outline-hidden"
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 py-2 pl-9 pr-3 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 shadow-xs outline-hidden"
             />
           </div>
 
@@ -183,6 +233,7 @@ export const DealsPage: React.FC<DealsPageProps> = ({ onNavigate }) => {
       </div>
 
       {/* Kanban Board */}
+      {viewMode === 'kanban' && (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 items-start overflow-x-auto pb-4">
         {STAGES.map((col) => {
           const colLeads = filteredLeads.filter((ld) => ld.status === col.key);
@@ -194,19 +245,19 @@ export const DealsPage: React.FC<DealsPageProps> = ({ onNavigate }) => {
           return (
             <div
               key={col.key}
-              className={`rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex flex-col min-h-[500px] border-t-4 ${col.headerColor}`}
+              className={`rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 p-3 flex flex-col min-h-[500px] border-t-4 ${col.headerColor}`}
             >
               {/* Column Header */}
               <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-200/80">
                 <div>
-                  <h3 className="text-xs font-bold text-slate-800 tracking-tight">
+                  <h3 className="text-xs font-bold text-slate-800 dark:text-slate-100 tracking-tight">
                     {col.label}
                   </h3>
-                  <span className="text-[11px] font-semibold text-slate-500">
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                     ${colTotal.toLocaleString()}
                   </span>
                 </div>
-                <span className="text-xs font-bold text-slate-600 bg-white border border-slate-200 px-2 py-0.5 rounded-full">
+                <span className="text-xs font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-2 py-0.5 rounded-full">
                   {colLeads.length}
                 </span>
               </div>
@@ -214,34 +265,34 @@ export const DealsPage: React.FC<DealsPageProps> = ({ onNavigate }) => {
               {/* Deal Cards */}
               <div className="space-y-3 flex-1">
                 {colLeads.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-slate-400">
+                  <div className="py-8 text-center text-xs text-slate-400 dark:text-slate-500">
                     No deals
                   </div>
                 ) : (
                   colLeads.map((deal) => (
                     <div
                       key={deal.id}
-                      className="rounded-lg border border-slate-200 bg-white p-3.5 shadow-xs hover:border-indigo-300 hover:shadow-md transition-all group cursor-pointer"
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3.5 shadow-xs hover:border-indigo-300 dark:hover:border-indigo-500/40 hover:shadow-md transition-all group cursor-pointer"
                       onClick={() => onNavigate('lead-detail', deal.id)}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <h4 className="text-xs font-bold text-slate-900 group-hover:text-indigo-600 transition-colors line-clamp-1">
+                        <h4 className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-indigo-600 transition-colors line-clamp-1">
                           {deal.name}
                         </h4>
-                        <span className="text-xs font-bold text-slate-900 shrink-0">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white shrink-0">
                           ${Number(deal.estimated_value || 0).toLocaleString()}
                         </span>
                       </div>
 
                       {deal.company && (
-                        <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500">
-                          <Building className="h-3 w-3 shrink-0 text-slate-400" />
+                        <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          <Building className="h-3 w-3 shrink-0 text-slate-400 dark:text-slate-500" />
                           <span className="truncate">{deal.company}</span>
                         </div>
                       )}
 
-                      <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                        <span className="text-slate-500 truncate max-w-[90px]">
+                      <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/60 flex items-center justify-between text-[11px]">
+                        <span className="text-slate-500 dark:text-slate-400 truncate max-w-[90px]">
                           {deal.assigned_to_name ? deal.assigned_to_name.split(' ')[0] : 'Unassigned'}
                         </span>
 
@@ -255,7 +306,7 @@ export const DealsPage: React.FC<DealsPageProps> = ({ onNavigate }) => {
                             onChange={(e) =>
                               handleStageChange(deal.id, e.target.value as LeadStatus)
                             }
-                            className="text-[10px] font-semibold bg-slate-50 border border-slate-200 rounded px-1.5 py-0.5 text-slate-700 hover:bg-slate-100 cursor-pointer outline-hidden"
+                            className="text-[10px] font-semibold bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded px-1.5 py-0.5 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer outline-hidden"
                           >
                             {STAGES.map((s) => (
                               <option key={s.key} value={s.key}>
@@ -273,69 +324,224 @@ export const DealsPage: React.FC<DealsPageProps> = ({ onNavigate }) => {
           );
         })}
       </div>
+      )}
+
+      {/* Empty state shared by the list / table / card views */}
+      {viewMode !== 'kanban' && filteredLeads.length === 0 && (
+        <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 py-16 text-center">
+          <Briefcase className="mx-auto h-8 w-8 text-slate-300" />
+          <p className="mt-3 text-sm font-semibold text-slate-600 dark:text-slate-300">No deals found</p>
+          <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">
+            {searchQuery ? 'Try a different search term.' : 'Add your first deal to get started.'}
+          </p>
+        </div>
+      )}
+
+      {/* List view: compact single-line rows in pipeline order */}
+      {viewMode === 'list' && filteredLeads.length > 0 && (
+        <div className="divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+          {filteredLeads.map((deal) => {
+            const stage = STAGES.find((s) => s.key === deal.status);
+            return (
+              <button
+                key={deal.id}
+                onClick={() => onNavigate('lead-detail', deal.id)}
+                className="flex w-full items-center gap-4 px-4 py-3 text-left transition-colors hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-bold text-slate-900 dark:text-white">{deal.name}</p>
+                  <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                    {deal.company || 'No company'}
+                    {deal.assigned_to_name ? ` · ${deal.assigned_to_name}` : ''}
+                  </p>
+                </div>
+                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${stage?.badgeColor ?? 'bg-slate-100 text-slate-600'}`}>
+                  {stage?.label ?? deal.status}
+                </span>
+                <span className="w-24 shrink-0 text-right text-xs font-bold text-slate-900 dark:text-white">
+                  ${Number(deal.estimated_value || 0).toLocaleString()}
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-slate-300" />
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Table view: aligned columns for scanning and export-style reading */}
+      {viewMode === 'table' && filteredLeads.length > 0 && (
+        <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+          <table className="w-full min-w-[720px] text-left">
+            <thead className="border-b border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50">
+              <tr>
+                {['Deal', 'Company', 'Stage', 'Owner', 'Value', 'Region'].map((h) => (
+                  <th
+                    key={h}
+                    className="px-4 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                  >
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {filteredLeads.map((deal) => {
+                const stage = STAGES.find((s) => s.key === deal.status);
+                return (
+                  <tr
+                    key={deal.id}
+                    onClick={() => onNavigate('lead-detail', deal.id)}
+                    className="cursor-pointer transition-colors hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    <td className="px-4 py-3 text-xs font-semibold text-slate-900 dark:text-white">{deal.name}</td>
+                    <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">{deal.company || '—'}</td>
+                    <td className="px-4 py-3">
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${stage?.badgeColor ?? 'bg-slate-100 text-slate-600'}`}>
+                        {stage?.label ?? deal.status}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
+                      {deal.assigned_to_name || 'Unassigned'}
+                    </td>
+                    <td className="px-4 py-3 text-xs font-bold text-slate-900 dark:text-white">
+                      ${Number(deal.estimated_value || 0).toLocaleString()}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">{deal.region || '—'}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Card view: responsive grid of rich deal cards */}
+      {viewMode === 'card' && filteredLeads.length > 0 && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {filteredLeads.map((deal) => {
+            const stage = STAGES.find((s) => s.key === deal.status);
+            return (
+              <div
+                key={deal.id}
+                onClick={() => onNavigate('lead-detail', deal.id)}
+                className="group cursor-pointer rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-xs transition-all hover:border-indigo-300 dark:hover:border-indigo-500/40 hover:shadow-md"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <h4 className="line-clamp-1 text-xs font-bold text-slate-900 dark:text-white group-hover:text-indigo-600">
+                    {deal.name}
+                  </h4>
+                  <span className="shrink-0 text-xs font-bold text-slate-900 dark:text-white">
+                    ${Number(deal.estimated_value || 0).toLocaleString()}
+                  </span>
+                </div>
+
+                {deal.company && (
+                  <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    <Building className="h-3 w-3 shrink-0 text-slate-400 dark:text-slate-500" />
+                    <span className="truncate">{deal.company}</span>
+                  </div>
+                )}
+
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${stage?.badgeColor ?? 'bg-slate-100 text-slate-600'}`}>
+                    {stage?.label ?? deal.status}
+                  </span>
+                  {deal.region && (
+                    <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                      {deal.region}
+                    </span>
+                  )}
+                </div>
+
+                <div className="mt-3 flex items-center justify-between border-t border-slate-100 dark:border-slate-800/60 pt-2.5 text-[11px]">
+                  <span className="flex items-center gap-1.5 truncate text-slate-500 dark:text-slate-400">
+                    <User className="h-3 w-3 shrink-0 text-slate-400 dark:text-slate-500" />
+                    {deal.assigned_to_name || 'Unassigned'}
+                  </span>
+
+                  {/* Move stage selector */}
+                  <div onClick={(e) => e.stopPropagation()} className="shrink-0">
+                    <select
+                      value={deal.status}
+                      onChange={(e) => handleStageChange(deal.id, e.target.value as LeadStatus)}
+                      className="cursor-pointer rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:text-slate-200 outline-hidden hover:bg-slate-100 dark:hover:bg-slate-700"
+                    >
+                      {STAGES.map((s) => (
+                        <option key={s.key} value={s.key}>
+                          → {s.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Add Deal Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl border border-slate-200">
-            <h3 className="text-base font-bold text-slate-900">Create New Deal</h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+          <div className="w-full max-w-md rounded-xl bg-white dark:bg-slate-900 p-6 shadow-2xl border border-slate-200 dark:border-slate-700">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">Create New Deal</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Add a deal to the pipeline. Automation will create an initial follow-up task.
             </p>
 
             <form onSubmit={handleCreateDeal} className="mt-4 space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700">Contact / Deal Name *</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">Contact / Deal Name *</label>
                 <input
                   type="text"
                   required
                   placeholder="e.g., Sarah Chen"
                   value={newDealTitle}
                   onChange={(e) => setNewDealTitle(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs outline-hidden focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                  className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs outline-hidden focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700">Work Email *</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">Work Email *</label>
                 <input
                   type="email"
                   required
                   placeholder="e.g., sarah@company.com"
                   value={newDealEmail}
                   onChange={(e) => setNewDealEmail(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs outline-hidden focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                  className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs outline-hidden focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700">Company</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">Company</label>
                   <input
                     type="text"
                     placeholder="e.g., Quantum Labs"
                     value={newDealCompany}
                     onChange={(e) => setNewDealCompany(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs outline-hidden focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                    className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs outline-hidden focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700">Deal Value ($)</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">Deal Value ($)</label>
                   <input
                     type="number"
                     value={newDealValue}
                     onChange={(e) => setNewDealValue(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs outline-hidden focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                    className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs outline-hidden focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700">Region</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">Region</label>
                 <select
                   value={newDealRegion}
                   onChange={(e) => setNewDealRegion(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs outline-hidden focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                  className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs outline-hidden focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
                 >
                   <option value="North">North America</option>
                   <option value="West">West Territory</option>
@@ -345,11 +551,11 @@ export const DealsPage: React.FC<DealsPageProps> = ({ onNavigate }) => {
                 </select>
               </div>
 
-              <div className="mt-6 flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              <div className="mt-6 flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800/60">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Cancel
                 </button>

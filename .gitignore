@@ -8,3 +8,19 @@ coverage/
 !.env.example
 
 .vercel
+
+# Supabase backend (legacy .insforge dir kept ignored) & AI agent skills
+.insforge
+.agent
+.agents
+.augment
+.claude
+.cline
+.github/copilot*
+.kilocode
+.qoder
+.qwen
+.roo
+.trae
+.windsurf
+crm.sqlite

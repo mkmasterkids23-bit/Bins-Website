@@ -97,17 +97,17 @@ const DeletedLeadsPage: React.FC<DeletedLeadsPageProps> = ({ onNavigate }) => {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-            <Trash2 className="h-5 w-5 text-rose-500" />
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <Trash2 className="h-5 w-5 text-rose-500 dark:text-rose-400" />
             Deleted Leads
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             {leads.length} deleted lead{leads.length !== 1 ? 's' : ''}
           </p>
         </div>
         <button
           onClick={fetchDeletedLeads}
-          className="flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-indigo-600 border border-slate-200 rounded-lg px-3 py-1.5 hover:border-indigo-300 transition-all"
+          className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 hover:border-indigo-300 dark:hover:border-indigo-500/40 transition-all"
         >
           <RefreshCw className="h-3.5 w-3.5" />
           Refresh
@@ -116,45 +116,45 @@ const DeletedLeadsPage: React.FC<DeletedLeadsPageProps> = ({ onNavigate }) => {
 
       {/* Search */}
       <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 dark:text-slate-500" />
         <input
           type="text"
           placeholder="Search deleted leads..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          className="w-full pl-10 pr-4 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400"
+          className="w-full pl-10 pr-4 py-2 border border-slate-200 dark:border-slate-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400"
         />
       </div>
 
       {/* Table */}
       {loading ? (
-        <div className="text-center py-16 text-slate-400 text-sm">Loading...</div>
+        <div className="text-center py-16 text-slate-400 dark:text-slate-500 text-sm">Loading...</div>
       ) : filteredLeads.length === 0 ? (
-        <div className="text-center py-16 text-slate-400 text-sm">
+        <div className="text-center py-16 text-slate-400 dark:text-slate-500 text-sm">
           {searchQuery ? 'No deleted leads match your search.' : 'No deleted leads.'}
         </div>
       ) : (
-        <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
+        <div className="border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden bg-white dark:bg-slate-900">
           <table className="w-full text-sm">
-            <thead className="bg-slate-50 border-b border-slate-200">
+            <thead className="bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-700">
               <tr>
-                <th className="py-3 px-4 text-left text-xs font-semibold text-slate-500">Contact</th>
-                <th className="py-3 px-4 text-left text-xs font-semibold text-slate-500">Company</th>
-                <th className="py-3 px-4 text-left text-xs font-semibold text-slate-500">Priority</th>
-                <th className="py-3 px-4 text-left text-xs font-semibold text-slate-500">Est. Value</th>
-                <th className="py-3 px-4 text-left text-xs font-semibold text-slate-500">Region</th>
-                <th className="py-3 px-4 text-left text-xs font-semibold text-slate-500">Assignee</th>
-                <th className="py-3 px-4 text-left text-xs font-semibold text-slate-500">Deleted At</th>
-                <th className="py-3 px-4 text-right text-xs font-semibold text-slate-500">Actions</th>
+                <th className="py-3 px-4 text-left text-xs font-semibold text-slate-500 dark:text-slate-400">Contact</th>
+                <th className="py-3 px-4 text-left text-xs font-semibold text-slate-500 dark:text-slate-400">Company</th>
+                <th className="py-3 px-4 text-left text-xs font-semibold text-slate-500 dark:text-slate-400">Priority</th>
+                <th className="py-3 px-4 text-left text-xs font-semibold text-slate-500 dark:text-slate-400">Est. Value</th>
+                <th className="py-3 px-4 text-left text-xs font-semibold text-slate-500 dark:text-slate-400">Region</th>
+                <th className="py-3 px-4 text-left text-xs font-semibold text-slate-500 dark:text-slate-400">Assignee</th>
+                <th className="py-3 px-4 text-left text-xs font-semibold text-slate-500 dark:text-slate-400">Deleted At</th>
+                <th className="py-3 px-4 text-right text-xs font-semibold text-slate-500 dark:text-slate-400">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filteredLeads.map((lead) => (
                 <tr key={lead.id} className="hover:bg-slate-50/80 transition-colors">
                   {/* Contact */}
                   <td className="py-3 px-4">
-                    <div className="font-bold text-slate-900">{lead.name}</div>
-                    <div className="text-[11px] text-slate-400 flex items-center gap-2">
+                    <div className="font-bold text-slate-900 dark:text-white">{lead.name}</div>
+                    <div className="text-[11px] text-slate-400 dark:text-slate-500 flex items-center gap-2">
                       <span>{lead.email}</span>
                       {lead.phone && <span className="font-mono">{lead.phone}</span>}
                     </div>
@@ -162,10 +162,10 @@ const DeletedLeadsPage: React.FC<DeletedLeadsPageProps> = ({ onNavigate }) => {
 
                   {/* Company */}
                   <td className="py-3 px-4">
-                    <span className="font-medium text-slate-700 flex items-center gap-1">
+                    <span className="font-medium text-slate-700 dark:text-slate-200 flex items-center gap-1">
                       {lead.company ? (
                         <>
-                          <Building className="h-3 w-3 text-slate-400" />
+                          <Building className="h-3 w-3 text-slate-400 dark:text-slate-500" />
                           {lead.company}
                         </>
                       ) : '—'}
@@ -176,10 +176,10 @@ const DeletedLeadsPage: React.FC<DeletedLeadsPageProps> = ({ onNavigate }) => {
                   <td className="py-3 px-4">
                     <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${
                       lead.priority === 'High'
-                        ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                        ? 'bg-rose-50 text-rose-700 dark:text-rose-300 border border-rose-200'
                         : lead.priority === 'Low'
                         ? 'bg-slate-100 text-slate-600'
-                        : 'bg-amber-50 text-amber-700 border border-amber-200'
+                        : 'bg-amber-50 text-amber-700 dark:text-amber-300 border border-amber-200'
                     }`}>
                       {lead.priority === 'High' ? '🔥 High' : lead.priority || 'Medium'}
                     </span>
@@ -187,14 +187,14 @@ const DeletedLeadsPage: React.FC<DeletedLeadsPageProps> = ({ onNavigate }) => {
 
                   {/* Deal Value */}
                   <td className="py-3 px-4">
-                    <span className="font-semibold text-slate-900">
+                    <span className="font-semibold text-slate-900 dark:text-white">
                       ${(lead.estimated_value || 15000).toLocaleString()}
                     </span>
                   </td>
 
                   {/* Region */}
                   <td className="py-3 px-4">
-                    <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                    <span className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
                       {lead.region}
                     </span>
                   </td>
@@ -208,7 +208,7 @@ const DeletedLeadsPage: React.FC<DeletedLeadsPageProps> = ({ onNavigate }) => {
 
                   {/* Deleted At */}
                   <td className="py-3 px-4">
-                    <span className="text-xs text-slate-500">
+                    <span className="text-xs text-slate-500 dark:text-slate-400">
                       {new Date(lead.deleted_at).toLocaleDateString('en-US', {
                         month: 'short',
                         day: 'numeric',
@@ -224,7 +224,7 @@ const DeletedLeadsPage: React.FC<DeletedLeadsPageProps> = ({ onNavigate }) => {
                     <div className="flex items-center justify-end gap-2">
                       <button
                         onClick={() => handleRestore(lead.id, lead.name)}
-                        className="text-xs font-medium text-emerald-600 hover:text-emerald-800 transition-colors inline-flex items-center gap-1 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1 hover:bg-emerald-100"
+                        className="text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:text-emerald-800 transition-colors inline-flex items-center gap-1 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 rounded-lg px-2.5 py-1 hover:bg-emerald-100 dark:hover:bg-emerald-500/15"
                         title="Restore lead"
                       >
                         <Undo2 className="h-3 w-3" />
@@ -232,7 +232,7 @@ const DeletedLeadsPage: React.FC<DeletedLeadsPageProps> = ({ onNavigate }) => {
                       </button>
                       <button
                         onClick={() => onNavigate('lead-detail', lead.id)}
-                        className="text-xs font-medium text-indigo-600 hover:text-indigo-800 transition-colors inline-flex items-center gap-1"
+                        className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 transition-colors inline-flex items-center gap-1"
                         title="View lead details"
                       >
                         View

@@ -14,6 +14,7 @@ import {
   ArrowUpRight,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { scopeMatches, subscribeDataChanged } from '../utils/liveSync';
 import { Task } from '../types';
 
 interface TasksPageProps {
@@ -64,6 +65,14 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
   useEffect(() => {
     fetchTasks();
   }, [statusFilter]);
+
+  useEffect(
+    () =>
+      subscribeDataChanged((scope) => {
+        if (scopeMatches(scope, ['leads', 'staff'])) fetchTasks();
+      }),
+    [authFetch, statusFilter]
+  );
 
   const toggleTaskStatus = async (task: Task) => {
     const newStatus = task.status === 'completed' ? 'pending' : 'completed';
@@ -145,8 +154,8 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Tasks & Reminders</h1>
-          <p className="text-sm text-slate-500">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Tasks & Reminders</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
             Action items, executive follow-ups, and automated meeting commitments
           </p>
         </div>
@@ -164,37 +173,37 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
 
       {/* Metrics */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Pending Tasks</span>
-            <Clock className="h-4 w-4 text-amber-500" />
+            <span className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Pending Tasks</span>
+            <Clock className="h-4 w-4 text-amber-500 dark:text-amber-400" />
           </div>
-          <p className="mt-2 text-2xl font-bold text-slate-900">{pendingCount}</p>
+          <p className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{pendingCount}</p>
         </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">High Priority</span>
-            <AlertCircle className="h-4 w-4 text-rose-500" />
+            <span className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">High Priority</span>
+            <AlertCircle className="h-4 w-4 text-rose-500 dark:text-rose-400" />
           </div>
-          <p className="mt-2 text-2xl font-bold text-rose-600">{highPriorityCount}</p>
+          <p className="mt-2 text-2xl font-bold text-rose-600 dark:text-rose-400">{highPriorityCount}</p>
         </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Completed</span>
-            <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+            <span className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Completed</span>
+            <CheckCircle2 className="h-4 w-4 text-emerald-500 dark:text-emerald-400" />
           </div>
-          <p className="mt-2 text-2xl font-bold text-emerald-600">{completedCount}</p>
+          <p className="mt-2 text-2xl font-bold text-emerald-600 dark:text-emerald-400">{completedCount}</p>
         </div>
       </div>
 
       {/* Controls & Filter bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-2xs">
-        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 shadow-2xs">
+        <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
           <button
             onClick={() => setStatusFilter('pending')}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               statusFilter === 'pending'
-                ? 'bg-white text-indigo-700 shadow-2xs'
+                ? 'bg-white text-indigo-700 dark:text-indigo-300 shadow-2xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -204,7 +213,7 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
             onClick={() => setStatusFilter('completed')}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               statusFilter === 'completed'
-                ? 'bg-white text-indigo-700 shadow-2xs'
+                ? 'bg-white text-indigo-700 dark:text-indigo-300 shadow-2xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -214,7 +223,7 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
             onClick={() => setStatusFilter('all')}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
               statusFilter === 'all'
-                ? 'bg-white text-indigo-700 shadow-2xs'
+                ? 'bg-white text-indigo-700 dark:text-indigo-300 shadow-2xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -223,11 +232,11 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="text-xs font-medium text-slate-400">Priority:</span>
+          <span className="text-xs font-medium text-slate-400 dark:text-slate-500">Priority:</span>
           <select
             value={priorityFilter}
             onChange={(e) => setPriorityFilter(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none"
+            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
           >
             <option value="all">All Priorities</option>
             <option value="high">High Priority</option>
@@ -240,14 +249,14 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
       {/* Tasks List */}
       {loading ? (
         <div className="flex py-12 items-center justify-center">
-          <Loader2 className="h-6 w-6 animate-spin text-indigo-600" />
+          <Loader2 className="h-6 w-6 animate-spin text-indigo-600 dark:text-indigo-400" />
         </div>
       ) : filteredTasks.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-12 text-center text-sm text-slate-500">
+        <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 py-12 text-center text-sm text-slate-500 dark:text-slate-400">
           No tasks found matching your filter.
         </div>
       ) : (
-        <div className="rounded-2xl border border-slate-200 bg-white divide-y divide-slate-100 overflow-hidden shadow-2xs">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden shadow-2xs">
           {filteredTasks.map((t) => {
             const isCompleted = t.status === 'completed';
             const isOverdue = !isCompleted && new Date(t.due_date) < new Date(new Date().setHours(0, 0, 0, 0));
@@ -262,10 +271,10 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
                 <div className="flex items-start gap-3.5 min-w-0">
                   <button
                     onClick={() => toggleTaskStatus(t)}
-                    className="mt-0.5 text-indigo-600 hover:text-indigo-800 focus:outline-none"
+                    className="mt-0.5 text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 focus:outline-none"
                   >
                     {isCompleted ? (
-                      <CheckCircle2 className="h-5 w-5 text-emerald-600 fill-emerald-50" />
+                      <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 fill-emerald-50" />
                     ) : (
                       <Square className="h-5 w-5 text-slate-300 hover:text-indigo-500" />
                     )}
@@ -279,9 +288,9 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
                     >
                       {t.title}
                     </p>
-                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                       <span className="flex items-center gap-1">
-                        <Calendar className="h-3 w-3 text-slate-400" />
+                        <Calendar className="h-3 w-3 text-slate-400 dark:text-slate-500" />
                         <span className={isOverdue ? 'font-bold text-rose-600' : ''}>
                           Due {t.due_date} {isOverdue && '(Overdue)'}
                         </span>
@@ -303,7 +312,7 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
                           <span>•</span>
                           <button
                             onClick={() => onNavigate('lead-detail', t.lead_id!)}
-                            className="inline-flex items-center gap-0.5 font-semibold text-indigo-600 hover:underline"
+                            className="inline-flex items-center gap-0.5 font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
                           >
                             <span>Deal: {t.lead_name || `#${t.lead_id}`}</span>
                             <ArrowUpRight className="h-3 w-3" />
@@ -317,7 +326,7 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
                 <div className="flex items-center gap-2">
                   <button
                     onClick={() => deleteTask(t.id)}
-                    className="rounded-lg p-1.5 text-slate-300 hover:bg-rose-50 hover:text-rose-600 transition-colors"
+                    className="rounded-lg p-1.5 text-slate-300 hover:bg-rose-50 dark:hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
                     title="Delete task"
                   >
                     <Trash2 className="h-4 w-4" />
@@ -332,52 +341,52 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
       {/* New Task Modal */}
       {isAddModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-slate-100">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
-              <h2 className="text-base font-bold text-slate-900">Create Action Item / Task</h2>
+          <div className="relative w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-2xl border border-slate-100 dark:border-slate-800/60">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800/60 pb-3 mb-4">
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">Create Action Item / Task</h2>
               <button
                 onClick={() => setIsAddModalOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
+                className="rounded-lg p-1.5 text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {formError && (
-              <div className="mb-4 rounded-xl bg-red-50 p-3 text-xs text-red-700 border border-red-100">
+              <div className="mb-4 rounded-xl bg-red-50 dark:bg-red-500/10 p-3 text-xs text-red-700 dark:text-red-300 border border-red-100">
                 {formError}
               </div>
             )}
 
             <form onSubmit={handleCreateTask} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Task Title *</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Task Title *</label>
                 <input
                   type="text"
                   required
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="e.g. Send updated pricing proposal with enterprise SLAs"
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-sm focus:border-indigo-500 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Due Date</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Due Date</label>
                   <input
                     type="date"
                     value={dueDate}
                     onChange={(e) => setDueDate(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 p-2.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Priority</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Priority</label>
                   <select
                     value={priority}
                     onChange={(e) => setPriority(e.target.value as any)}
-                    className="w-full rounded-xl border border-slate-200 p-2.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                   >
                     <option value="high">High Priority</option>
                     <option value="medium">Medium Priority</option>
@@ -387,11 +396,11 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Attach to Deal (Optional)</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Attach to Deal (Optional)</label>
                 <select
                   value={leadId}
                   onChange={(e) => setLeadId(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                 >
                   <option value="">No deal attached</option>
                   {availableLeads.map((l) => (
@@ -402,11 +411,11 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
                 </select>
               </div>
 
-              <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
+              <div className="flex justify-end gap-3 pt-3 border-t border-slate-100 dark:border-slate-800/60">
                 <button
                   type="button"
                   onClick={() => setIsAddModalOpen(false)}
-                  className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                  className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
                 >
                   Cancel
                 </button>

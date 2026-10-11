@@ -226,19 +226,19 @@ export const RulesPage: React.FC = () => {
     <div className="space-y-6">
       {/* Toast */}
       {toastMessage && (
-        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800 shadow-lg animate-in fade-in slide-in-from-bottom-2">
-          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-3 text-xs font-semibold text-emerald-800 dark:text-emerald-200 shadow-lg animate-in fade-in slide-in-from-bottom-2">
+          <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
           <span>{toastMessage}</span>
         </div>
       )}
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 dark:border-slate-700 pb-4">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900">
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
             Lead Routing Rule Engine
           </h1>
-          <p className="mt-0.5 text-xs text-slate-500">
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
             Deterministic rule matching evaluated in ascending priority order. First matching rule wins.
           </p>
         </div>
@@ -269,15 +269,15 @@ export const RulesPage: React.FC = () => {
       </div>
 
       {/* Rules Table */}
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+      <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xs">
         {loading ? (
           <div className="flex h-48 items-center justify-center">
             <div className="h-6 w-6 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent" />
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-600" id="assignment-rules-table">
-              <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <table className="w-full text-left text-xs text-slate-600 dark:text-slate-300" id="assignment-rules-table">
+              <thead className="border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 <tr>
                   <th className="py-3 px-4 text-center w-20">Priority</th>
                   <th className="py-3 px-4">Field</th>
@@ -287,7 +287,7 @@ export const RulesPage: React.FC = () => {
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {rules.map((rule, idx) => (
                   <tr
                     key={rule.id}
@@ -298,14 +298,14 @@ export const RulesPage: React.FC = () => {
                     {/* Priority & Reorder Arrows */}
                     <td className="py-3.5 px-4 text-center">
                       <div className="flex items-center justify-center gap-1">
-                        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 font-bold text-slate-800 text-[11px]">
+                        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800 font-bold text-slate-800 dark:text-slate-100 text-[11px]">
                           {rule.priority}
                         </span>
                         <div className="flex flex-col">
                           <button
                             disabled={idx === 0}
                             onClick={() => handleMovePriority(idx, 'up')}
-                            className="p-0.5 text-slate-400 hover:text-slate-700 disabled:opacity-20"
+                            className="p-0.5 text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-20"
                             title="Move Up"
                           >
                             <ArrowUp className="h-3 w-3" />
@@ -313,7 +313,7 @@ export const RulesPage: React.FC = () => {
                           <button
                             disabled={idx === rules.length - 1}
                             onClick={() => handleMovePriority(idx, 'down')}
-                            className="p-0.5 text-slate-400 hover:text-slate-700 disabled:opacity-20"
+                            className="p-0.5 text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-20"
                             title="Move Down"
                           >
                             <ArrowDown className="h-3 w-3" />
@@ -323,19 +323,19 @@ export const RulesPage: React.FC = () => {
                     </td>
 
                     {/* Field */}
-                    <td className="py-3.5 px-4 font-mono text-slate-700 font-medium">
+                    <td className="py-3.5 px-4 font-mono text-slate-700 dark:text-slate-200 font-medium">
                       {rule.field_name}
                     </td>
 
                     {/* Match Value */}
                     <td className="py-3.5 px-4">
-                      <span className="rounded bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-700 border border-indigo-100">
+                      <span className="rounded bg-indigo-50 dark:bg-indigo-500/10 px-2 py-0.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 border border-indigo-100">
                         {rule.field_value}
                       </span>
                     </td>
 
                     {/* Assignee */}
-                    <td className="py-3.5 px-4 font-bold text-slate-900">
+                    <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-white">
                       {rule.assign_to_name}
                     </td>
 
@@ -349,7 +349,7 @@ export const RulesPage: React.FC = () => {
                         }`}
                       >
                         <span
-                          className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-xs ring-0 transition duration-200 ease-in-out ${
+                          className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white dark:bg-slate-900 shadow-xs ring-0 transition duration-200 ease-in-out ${
                             rule.is_active ? 'translate-x-4' : 'translate-x-0'
                           }`}
                         />
@@ -360,14 +360,14 @@ export const RulesPage: React.FC = () => {
                     <td className="py-3.5 px-4 text-right space-x-1">
                       <button
                         onClick={() => openEditModal(rule)}
-                        className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-100"
+                        className="rounded border border-slate-200 dark:border-slate-700 p-1 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
                         title="Edit Rule"
                       >
                         <Edit2 className="h-3.5 w-3.5" />
                       </button>
                       <button
                         onClick={() => setShowDeleteConfirm(rule)}
-                        className="rounded border border-rose-200 p-1 text-rose-600 hover:bg-rose-50"
+                        className="rounded border border-rose-200 dark:border-rose-500/30 p-1 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
                         title="Delete Rule"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -384,34 +384,34 @@ export const RulesPage: React.FC = () => {
       {/* Modal: Add/Edit Rule */}
       {showAddModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl animate-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-sm font-bold text-slate-900">
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-xl animate-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800/60 pb-3">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                 {editingRule ? 'Edit Assignment Rule' : 'Create Assignment Rule'}
               </h3>
               <button
                 onClick={() => setShowAddModal(false)}
-                className="text-slate-400 hover:text-slate-600"
+                className="text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {formError && (
-              <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-700">
+              <div className="mt-3 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 p-2.5 text-xs text-rose-700 dark:text-rose-300">
                 {formError}
               </div>
             )}
 
             <form onSubmit={handleSaveRule} className="mt-4 space-y-3.5">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                   Lead Field to Inspect
                 </label>
                 <select
                   value={formData.field_name}
                   onChange={(e) => setFormData({ ...formData, field_name: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 p-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-hidden"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-600 p-2 text-xs text-slate-900 dark:text-white focus:border-indigo-600 focus:outline-hidden"
                 >
                   <option value="region">region (Default)</option>
                   <option value="company">company</option>
@@ -420,7 +420,7 @@ export const RulesPage: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                   Exact Match Value
                 </label>
                 <input
@@ -429,13 +429,13 @@ export const RulesPage: React.FC = () => {
                   value={formData.field_value}
                   onChange={(e) => setFormData({ ...formData, field_value: e.target.value })}
                   placeholder="e.g. West, East, North, South"
-                  className="w-full rounded-lg border border-slate-300 p-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-hidden"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-600 p-2 text-xs text-slate-900 dark:text-white focus:border-indigo-600 focus:outline-hidden"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Assign to Staff <span className="font-normal text-slate-400">(Admin required — keep an admin routed)</span>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                  Assign to Staff <span className="font-normal text-slate-400 dark:text-slate-500">(Admin required — keep an admin routed)</span>
                 </label>
                 <select
                   required
@@ -443,7 +443,7 @@ export const RulesPage: React.FC = () => {
                   onChange={(e) =>
                     setFormData({ ...formData, assign_to_user_id: e.target.value })
                   }
-                  className="w-full rounded-lg border border-slate-300 p-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-hidden"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-600 p-2 text-xs text-slate-900 dark:text-white focus:border-indigo-600 focus:outline-hidden"
                 >
                   <option value="">Select staff member...</option>
                   {employees.map((emp) => (
@@ -455,7 +455,7 @@ export const RulesPage: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
                   Priority Rank
                 </label>
                 <input
@@ -465,7 +465,7 @@ export const RulesPage: React.FC = () => {
                   onChange={(e) =>
                     setFormData({ ...formData, priority: Number(e.target.value) })
                   }
-                  className="w-full rounded-lg border border-slate-300 p-2 text-xs text-slate-900 focus:border-indigo-600 focus:outline-hidden"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-600 p-2 text-xs text-slate-900 dark:text-white focus:border-indigo-600 focus:outline-hidden"
                 />
               </div>
 
@@ -475,9 +475,9 @@ export const RulesPage: React.FC = () => {
                   id="rule-active-checkbox"
                   checked={formData.is_active}
                   onChange={(e) => setFormData({ ...formData, is_active: e.target.checked })}
-                  className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                  className="h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-indigo-600 dark:text-indigo-400 focus:ring-indigo-500"
                 />
-                <label htmlFor="rule-active-checkbox" className="text-xs text-slate-700 font-medium">
+                <label htmlFor="rule-active-checkbox" className="text-xs text-slate-700 dark:text-slate-200 font-medium">
                   Rule is Active
                 </label>
               </div>
@@ -486,7 +486,7 @@ export const RulesPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowAddModal(false)}
-                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Cancel
                 </button>
@@ -508,9 +508,9 @@ export const RulesPage: React.FC = () => {
       {/* Delete Confirmation */}
       {showDeleteConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl animate-in zoom-in-95">
-            <h3 className="text-sm font-bold text-slate-900">Delete Routing Rule</h3>
-            <p className="mt-2 text-xs text-slate-600">
+          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-xl animate-in zoom-in-95">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">Delete Routing Rule</h3>
+            <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">
               Are you sure you want to delete the routing rule for "
               <span className="font-semibold">{showDeleteConfirm.field_value}</span>"?
             </p>
@@ -518,7 +518,7 @@ export const RulesPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowDeleteConfirm(null)}
-                className="rounded-lg border border-slate-200 px-3.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                className="rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
               >
                 Cancel
               </button>

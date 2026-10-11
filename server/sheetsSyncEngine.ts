@@ -1,5 +1,5 @@
 import { queryAll, queryOne, runQuery, saveDb } from './db.js';
-import { evaluateLeadAssignment } from './ruleEngine.js';
+import { evaluateLeadAssignment, pickNextAssigneeEmployee } from './ruleEngine.js';
 import { runAutomationsForEvent } from './automationEngine.js';
 
 export interface SheetRow {
@@ -63,11 +63,25 @@ export async function syncGoogleSheetsToCRM(rowIds?: number[]): Promise<{
     'SELECT * FROM assignment_rules WHERE is_active = 1 ORDER BY priority ASC'
   );
 
+  // Leads an admin deleted in the CRM must never be re-created from the sheet.
+  const suppressedNames = new Set(
+    queryAll<{ lead_name: string }>('SELECT lead_name FROM lead_suppressions').map((r) =>
+      (r.lead_name || '').trim().toLowerCase()
+    )
+  );
+
   const createdLeads: any[] = [];
   let newLeadsCount = 0;
+  let suppressedSkipped = 0;
 
   for (const row of unsyncedRows) {
     if (!row.name || !row.name.trim()) continue;
+
+    // Skip (and hide) any lead an admin deleted from the CRM.
+    if (suppressedNames.has(row.name.trim().toLowerCase())) {
+      suppressedSkipped++;
+      continue;
+    }
 
     // Smart extraction for email, phone, company, message
     const derivedEmail =
@@ -122,7 +136,7 @@ export async function syncGoogleSheetsToCRM(rowIds?: number[]): Promise<{
       estimated_value: estValue,
     };
 
-    const assignedUserId = evaluateLeadAssignment(leadPayload, rules);
+    const assignedUserId = pickNextAssigneeEmployee();
 
     // Check or create company
     let companyId = null;
@@ -269,11 +283,149 @@ export function addNewSheetRow(row: Partial<SheetRow>): SheetRow {
   return queryOne<SheetRow>('SELECT * FROM sheets_buffer WHERE id = ?', [res.lastInsertRowid])!;
 }
 
+// --- Google Sheet write-back (delete a row) ---------------------------------
+// Reading the sheet uses the public CSV export, which is read-only. Deleting a
+// row therefore needs a write channel. The supported channel is a Google Apps
+// Script web app (see scripts/google-sheets-apps-script.gs): the CRM POSTs the
+// row identity to that URL and Apps Script deletes the row with the Spreadsheet
+// API, which it can do because it runs as you.
+//
+// Configure the URL (and optional shared secret) in .env:
+//   GOOGLE_SHEETS_WRITE_URL="https://script.google.com/macros/s/.../exec"
+//   GOOGLE_SHEETS_WRITE_SECRET="some-shared-string"
+
+export interface SheetWriteResult {
+  attempted: boolean;
+  deleted: boolean;
+  reason: string;
+}
+
+/**
+ * Parses the sheet_row_id we mint during fetch (`R<rowIndex>_<ID column value>`)
+ * back into its parts so Apps Script can locate the exact row.
+ */
+function parseSheetRowId(sheetRowId?: string | null): { rowIndex: number; idValue: string } | null {
+  if (!sheetRowId) return null;
+  const m = sheetRowId.match(/^R(\d+)_(.*)$/);
+  if (!m) return null;
+  return { rowIndex: Number(m[1]), idValue: m[2] };
+}
+
+/**
+ * Asks the Apps Script bridge to delete this lead's row from the Google Sheet.
+ *
+ * Never throws: a missing bridge or a Google outage is reported through the
+ * return value so the CRM can still delete locally (the lead stays suppressed
+ * and simply gets re-added if it is still in the sheet later).
+ */
+export async function deleteRowFromGoogleSheet(
+  leadName: string,
+  sheetRowId?: string | null
+): Promise<SheetWriteResult> {
+  const url = (process.env.GOOGLE_SHEETS_WRITE_URL || '').trim();
+  if (!url) {
+    return {
+      attempted: false,
+      deleted: false,
+      reason: 'Google Sheets write-back is not configured (set GOOGLE_SHEETS_WRITE_URL).',
+    };
+  }
+
+  const parsed = parseSheetRowId(sheetRowId);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'deleteRow',
+        name: (leadName || '').trim(),
+        id_value: parsed?.idValue ?? null,
+        row_index: parsed?.rowIndex ?? null,
+        secret: (process.env.GOOGLE_SHEETS_WRITE_SECRET || '').trim() || undefined,
+      }),
+      signal: AbortSignal.timeout(20_000),
+    });
+
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      console.error(`[Sheets] Write-back failed (HTTP ${res.status}): ${body.slice(0, 200)}`);
+      return { attempted: true, deleted: false, reason: `Bridge returned HTTP ${res.status}` };
+    }
+
+    const data = await res.json().catch(() => ({}));
+    if (data?.deleted) {
+      console.log(`[Sheets] Deleted "${leadName}" from Google Sheet.`);
+      return { attempted: true, deleted: true, reason: 'Row deleted from Google Sheet.' };
+    }
+
+    return {
+      attempted: true,
+      deleted: false,
+      reason: data?.reason || 'Bridge did not confirm deletion.',
+    };
+  } catch (err) {
+    console.error('[Sheets] Write-back error:', err);
+    return {
+      attempted: true,
+      deleted: false,
+      reason: 'Could not reach the Google Sheets bridge.',
+    };
+  }
+}
+
 export function deleteSheetRow(id: number): boolean {
   runQuery('DELETE FROM sheets_buffer WHERE id = ?', [id]);
   saveDb();
   return true;
 }
+
+// --- Deleted-lead suppression ------------------------------------------------
+// An admin deleting a lead in the CRM must not have it come back on the next
+// sheet sync, even though its row is still present in the Google Sheet. We keep
+// a tombstone and honour it in both the fetch (Agent Leads menu) and the
+// sync-into-CRM paths.
+
+function normalizeName(name?: string | null): string {
+  return (name || '').trim().toLowerCase();
+}
+
+/** Records a tombstone for a lead an admin deleted. */
+export function suppressLead(lead: {
+  id?: number | null;
+  name: string;
+  sheet_row_id?: string | null;
+  deletedBy?: string | null;
+}): void {
+  const name = normalizeName(lead.name);
+  if (!name) return;
+  runQuery(
+    `INSERT INTO lead_suppressions (sheet_row_id, lead_name, lead_id, deleted_by)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT (LOWER(TRIM(lead_name))) DO UPDATE SET
+       sheet_row_id = COALESCE(excluded.sheet_row_id, lead_suppressions.sheet_row_id),
+       deleted_by = excluded.deleted_by`,
+    [lead.sheet_row_id?.trim() || null, name.trim(), lead.id ?? null, lead.deletedBy ?? null]
+  );
+}
+
+/** Removes a tombstone so a restored lead can sync again. */
+export function unsuppressLead(leadName: string): void {
+  runQuery('DELETE FROM lead_suppressions WHERE LOWER(TRIM(lead_name)) = ?', [
+    normalizeName(leadName),
+  ]);
+}
+
+/** True when this lead was deleted by an admin and must stay hidden. */
+export function isLeadSuppressed(name?: string | null, sheetRowId?: string | null): boolean {
+  const key = normalizeName(name);
+  if (!key) return false;
+  const hit = queryOne<{ c: number }>(
+    'SELECT COUNT(*) as c FROM lead_suppressions WHERE LOWER(TRIM(lead_name)) = ?',
+    [key]
+  );
+  return Number(hit?.c || 0) > 0;
+}
+
 
 // Simple CSV parser that handles quoted fields with commas inside
 function parseCSVLine(line: string): string[] {
@@ -306,25 +458,30 @@ function parseCSVLine(line: string): string[] {
   return fields;
 }
 
-// Fetch the Google Sheet CSV, parse it, and import only new rows (skip duplicates by sheet_row_id)
+// Fetch the Google Sheet CSV, parse it, and mirror it into the buffer:
+// new rows are inserted and rows that already exist are UPDATED in place, so
+// an edit made in the Google Sheet always shows up in the Agent Leads menu.
 export async function fetchFromGoogleSheet(): Promise<{
   rowsFound: number;
   newRowsImported: number;
   duplicatesSkipped: number;
+  rowsUpdated: number;
+  rowsRemoved: number;
   rows: SheetRow[];
 }> {
+  const empty = { rowsFound: 0, newRowsImported: 0, duplicatesSkipped: 0, rowsUpdated: 0, rowsRemoved: 0, rows: [] };
   const config = queryOne<{ sheet_url: string }>(
     'SELECT sheet_url FROM sheets_sync_config WHERE id = 1'
   );
 
   if (!config?.sheet_url) {
-    return { rowsFound: 0, newRowsImported: 0, duplicatesSkipped: 0, rows: [] };
+    return empty;
   }
 
   // Extract spreadsheet ID and build CSV export URL
   const idMatch = config.sheet_url.match(/\/d\/([a-zA-Z0-9_-]+)/);
   if (!idMatch) {
-    return { rowsFound: 0, newRowsImported: 0, duplicatesSkipped: 0, rows: [] };
+    return empty;
   }
   const spreadsheetId = idMatch[1];
   const csvUrl = `https://docs.google.com/spreadsheets/d/${spreadsheetId}/export?format=csv`;
@@ -338,7 +495,7 @@ export async function fetchFromGoogleSheet(): Promise<{
   const lines = csvText.split('\n').filter((l) => l.trim());
 
   if (lines.length < 2) {
-    return { rowsFound: 0, newRowsImported: 0, duplicatesSkipped: 0, rows: [] };
+    return empty;
   }
 
   // Parse header row to map column indices
@@ -351,44 +508,126 @@ export async function fetchFromGoogleSheet(): Promise<{
     else if (h.includes('contact')) colMap['contact_source'] = i;
     else if (h.includes('feature') || h.includes('main')) colMap['main_features'] = i;
     else if (h.includes('mark') || h.includes('lead')) colMap['mark_lead'] = i;
+    else if (h.includes('email')) colMap['email'] = i;
+    else if (h.includes('phone') || h.includes('mobile')) colMap['phone'] = i;
+    else if (h.includes('compan') || h.includes('business')) colMap['company'] = i;
+    else if (h.includes('role') || h.includes('title') || h.includes('position')) colMap['role_title'] = i;
+    else if (h.includes('industr')) colMap['industry'] = i;
+    else if (h.includes('region') || h.includes('location')) colMap['region'] = i;
+    else if (h.includes('message') || h.includes('note')) colMap['message'] = i;
   });
 
-  // Get existing sheet_row_ids AND names to skip duplicates
-  const existingRows = queryAll<{ sheet_row_id: string; name: string }>(
-    'SELECT sheet_row_id, name FROM sheets_buffer'
+  // Existing buffer rows, indexed by sheet_row_id so a sheet edit can be
+  // pushed into the matching buffer row.
+  const existingRows = queryAll<{ id: number; sheet_row_id: string; name: string }>(
+    'SELECT id, sheet_row_id, name FROM sheets_buffer'
   );
-  const existingIds = new Set(existingRows.map((r) => r.sheet_row_id));
-  const existingNames = new Set(
-    existingRows.map((r) => r.name.toLowerCase().trim())
-  );
+  const existingBySheetId = new Map(existingRows.map((r) => [r.sheet_row_id, r.id]));
+  const existingNames = new Set(existingRows.map((r) => (r.name || '').toLowerCase().trim()));
 
   const newRows: SheetRow[] = [];
   let duplicatesSkipped = 0;
+  let rowsUpdated = 0;
+  let rowsRemoved = 0;
+  // Every sheet_row_id present in the sheet after this pass. Anything the
+  // sheet no longer contains is a deletion and must disappear from the menu.
+  const liveSheetIds = new Set<string>();
+  // Leads an admin deleted in the CRM. They stay hidden even though the sheet
+  // still has their row.
+  const suppressed = new Set(
+    queryAll<{ lead_name: string }>('SELECT lead_name FROM lead_suppressions').map((r) =>
+      normalizeName(r.lead_name)
+    )
+  );
 
   for (let i = 1; i < lines.length; i++) {
     const cols = parseCSVLine(lines[i]);
     const sheetRowId = `R${i}_${cols[colMap['id'] ?? 0] || 'NA'}`;
-    const leadName = (cols[colMap['name'] ?? 2] || '').toLowerCase().trim();
+    liveSheetIds.add(sheetRowId);
+    const rawName = cols[colMap['name'] ?? 2] || '';
+    const leadName = rawName.toLowerCase().trim();
 
-    // Skip if sheet_row_id already exists OR if a lead with the same name already exists
-    if (existingIds.has(sheetRowId) || (leadName && existingNames.has(leadName))) {
+    const parsed: SheetRow = {
+      sheet_row_id: sheetRowId,
+      date: cols[colMap['date'] ?? 1] || undefined,
+      name: rawName || 'Unknown Lead',
+      contact_source: cols[colMap['contact_source'] ?? 3] || undefined,
+      main_features: cols[colMap['main_features'] ?? 4] || undefined,
+      mark_lead: cols[colMap['mark_lead'] ?? 5] || undefined,
+      email: cols[colMap['email'] ?? -1] || undefined,
+      phone: cols[colMap['phone'] ?? -1] || undefined,
+      company: cols[colMap['company'] ?? -1] || undefined,
+      role_title: cols[colMap['role_title'] ?? -1] || undefined,
+      industry: cols[colMap['industry'] ?? -1] || undefined,
+      region: cols[colMap['region'] ?? -1] || undefined,
+      message: cols[colMap['message'] ?? -1] || undefined,
+    };
+
+    // An admin deleted this lead in the CRM: never re-import it from the sheet.
+    if (suppressed.has(leadName)) {
+      const staleId = existingBySheetId.get(sheetRowId);
+      if (staleId != null) {
+        rowsRemoved += runQuery('DELETE FROM sheets_buffer WHERE id = ?', [staleId]).changes;
+      }
+      continue;
+    }
+
+    // The sheet is the source of truth for a row that is already buffered, so
+    // push its current values into the existing buffer row. COALESCE keeps a
+    // previously captured value when the sheet cell is simply blank.
+    const existingId = existingBySheetId.get(sheetRowId);
+    if (existingId != null) {
+      rowsUpdated += runQuery(
+        `UPDATE sheets_buffer SET
+           date = COALESCE(?, date),
+           name = ?,
+           contact_source = COALESCE(?, contact_source),
+           main_features = COALESCE(?, main_features),
+           mark_lead = COALESCE(?, mark_lead),
+           email = COALESCE(?, email),
+           phone = COALESCE(?, phone),
+           company = COALESCE(?, company),
+           role_title = COALESCE(?, role_title),
+           industry = COALESCE(?, industry),
+           region = COALESCE(?, region),
+           message = COALESCE(?, message)
+         WHERE id = ?`,
+        [
+          parsed.date ?? null, parsed.name, parsed.contact_source ?? null,
+          parsed.main_features ?? null, parsed.mark_lead ?? null, parsed.email ?? null,
+          parsed.phone ?? null, parsed.company ?? null, parsed.role_title ?? null,
+          parsed.industry ?? null, parsed.region ?? null, parsed.message ?? null,
+          existingId,
+        ]
+      ).changes;
+      if (leadName) existingNames.add(leadName);
+      continue;
+    }
+
+    // Genuinely new row. Only skip when a different sheet row already claims
+    // this name.
+    if (leadName && existingNames.has(leadName)) {
       duplicatesSkipped++;
       continue;
     }
 
-    const row: SheetRow = {
-      sheet_row_id: sheetRowId,
-      date: cols[colMap['date'] ?? 1] || undefined,
-      name: cols[colMap['name'] ?? 2] || 'Unknown Lead',
-      contact_source: cols[colMap['contact_source'] ?? 3] || undefined,
-      main_features: cols[colMap['main_features'] ?? 4] || undefined,
-      mark_lead: cols[colMap['mark_lead'] ?? 5] || undefined,
-    };
-
-    const created = addNewSheetRow(row);
+    const created = addNewSheetRow(parsed);
     newRows.push(created);
-    // Track this name to catch duplicates within the same sheet
     if (leadName) existingNames.add(leadName);
+  }
+
+  // Propagate deletions: the sheet is the single source of truth, so any
+  // buffered row whose sheet_row_id is no longer in the sheet was deleted there
+  // and must disappear from the Agent Leads menu. This also clears out stale
+  // rows left behind by earlier imports.
+  //
+  // Safety net: the prune is skipped entirely when the sheet came back with no
+  // data rows, so a failed/partial read can never wipe the whole menu.
+  if (liveSheetIds.size > 0) {
+    for (const row of existingRows) {
+      if (liveSheetIds.has(row.sheet_row_id)) continue;
+      rowsRemoved += runQuery('DELETE FROM sheets_buffer WHERE id = ?', [row.id]).changes;
+    }
   }
 
   // Update sync config
@@ -403,9 +642,10 @@ export async function fetchFromGoogleSheet(): Promise<{
 
   // Log the sync
   const totalLines = lines.length - 1;
-  const logMessage = newRows.length > 0
-    ? `Auto-fetched from Google Sheet: ${newRows.length} new row(s) imported, ${duplicatesSkipped} duplicate(s) skipped, ${totalLines} total rows in sheet.`
-    : `Auto-fetch from Google Sheet: No new rows. ${duplicatesSkipped} duplicate(s) skipped, ${totalLines} total rows in sheet.`;
+  const changed = newRows.length > 0 || rowsUpdated > 0 || rowsRemoved > 0;
+  const logMessage = changed
+    ? `Auto-fetched from Google Sheet: ${newRows.length} new row(s) imported, ${rowsUpdated} row(s) updated, ${rowsRemoved} row(s) removed (deleted in sheet), ${duplicatesSkipped} duplicate(s) skipped, ${totalLines} total rows in sheet.`
+    : `Auto-fetch from Google Sheet: No changes. ${duplicatesSkipped} duplicate(s) skipped, ${totalLines} total rows in sheet.`;
 
   runQuery(
     `INSERT INTO sheets_sync_logs (rows_found, new_leads, status, message, created_at)
@@ -419,6 +659,8 @@ export async function fetchFromGoogleSheet(): Promise<{
     rowsFound: totalLines,
     newRowsImported: newRows.length,
     duplicatesSkipped,
+    rowsUpdated,
+    rowsRemoved,
     rows: newRows,
   };
 }

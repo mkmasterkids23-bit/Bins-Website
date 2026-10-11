@@ -454,12 +454,12 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-1.5 rounded-md bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">
+          <div className="inline-flex items-center gap-1.5 rounded-md bg-indigo-50 dark:bg-indigo-500/10 px-2.5 py-1 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
             <FileText className="h-3.5 w-3.5" />
             <span>Commercial Agreements &amp; Quotes</span>
           </div>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Proposals Hub</h1>
-          <p className="text-xs text-slate-500">
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Proposals Hub</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             Create, AI-generate, track, and dispatch formal executive quotes and scopes of work to prospective buyers.
           </p>
         </div>
@@ -467,9 +467,9 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
         <div className="flex items-center gap-2.5">
           <button
             onClick={() => onNavigate('standup')}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shadow-2xs"
           >
-            <Clock className="h-3.5 w-3.5 text-indigo-600" />
+            <Clock className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
             <span>Daily Standup</span>
           </button>
           <button
@@ -485,69 +485,69 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
 
       {/* Stats Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <span className="text-xs font-medium text-slate-500">Total Quoted Pipeline</span>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-xs">
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Total Quoted Pipeline</span>
           <div className="mt-1 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-slate-900">${totalQuotedVal.toLocaleString()}</span>
-            <span className="text-xs text-slate-400">({proposals.length} quotes)</span>
+            <span className="text-2xl font-bold text-slate-900 dark:text-white">${totalQuotedVal.toLocaleString()}</span>
+            <span className="text-xs text-slate-400 dark:text-slate-500">({proposals.length} quotes)</span>
           </div>
-          <p className="mt-2 text-[11px] text-slate-500">All commercial proposals drafted &amp; sent</p>
+          <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">All commercial proposals drafted &amp; sent</p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <span className="text-xs font-medium text-slate-500">Approved / Closed Revenue</span>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-xs">
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Approved / Closed Revenue</span>
           <div className="mt-1 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-emerald-600">${approvedVal.toLocaleString()}</span>
-            <span className="text-xs font-medium text-emerald-600">Won</span>
+            <span className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">${approvedVal.toLocaleString()}</span>
+            <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">Won</span>
           </div>
-          <p className="mt-2 text-[11px] text-slate-500">Proposals signed and accepted by clients</p>
+          <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">Proposals signed and accepted by clients</p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <span className="text-xs font-medium text-slate-500">Proposal Acceptance Rate</span>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-xs">
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Proposal Acceptance Rate</span>
           <div className="mt-1 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-indigo-600">{winRate}%</span>
-            <span className="text-xs text-slate-400">win rate</span>
+            <span className="text-2xl font-bold text-indigo-600 dark:text-indigo-400">{winRate}%</span>
+            <span className="text-xs text-slate-400 dark:text-slate-500">win rate</span>
           </div>
-          <p className="mt-2 text-[11px] text-slate-500">Approved vs. declined closed quotes</p>
+          <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">Approved vs. declined closed quotes</p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <span className="text-xs font-medium text-slate-500">Awaiting Client Signoff</span>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-xs">
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Awaiting Client Signoff</span>
           <div className="mt-1 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-amber-600">
+            <span className="text-2xl font-bold text-amber-600 dark:text-amber-400">
               {proposals.filter((p) => p.status === 'Sent').length}
             </span>
-            <span className="text-xs text-slate-400">sent out</span>
+            <span className="text-xs text-slate-400 dark:text-slate-500">sent out</span>
           </div>
-          <p className="mt-2 text-[11px] text-slate-500">In review with client procurement teams</p>
+          <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">In review with client procurement teams</p>
         </div>
       </div>
 
       {/* Filter & Search Bar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-xs">
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 shadow-xs">
         <div className="relative w-full sm:w-80">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400 dark:text-slate-500" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search proposals by title, client, or company..."
-            className="w-full rounded-lg border border-slate-200 pl-9 pr-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:border-indigo-500 focus:outline-none"
+            className="w-full rounded-lg border border-slate-200 dark:border-slate-700 pl-9 pr-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:border-indigo-500 focus:outline-none"
           />
         </div>
 
         <div className="flex items-center gap-2 w-full sm:w-auto">
-          <Filter className="h-3.5 w-3.5 text-slate-400" />
-          <span className="text-xs text-slate-500">Status:</span>
-          <div className="flex rounded-lg border border-slate-200 p-0.5 bg-slate-50 text-xs">
+          <Filter className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
+          <span className="text-xs text-slate-500 dark:text-slate-400">Status:</span>
+          <div className="flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-800/50 text-xs">
             {['all', 'Draft', 'Sent', 'Approved', 'Declined'].map((s) => (
               <button
                 key={s}
                 onClick={() => setStatusFilter(s)}
                 className={`rounded-md px-2.5 py-1 font-medium transition-all ${
                   statusFilter === s
-                    ? 'bg-white text-indigo-700 shadow-2xs font-semibold'
+                    ? 'bg-white text-indigo-700 dark:text-indigo-300 shadow-2xs font-semibold'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -559,19 +559,19 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
       </div>
 
       {/* Proposals List */}
-      <div className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xs overflow-hidden">
         {loading ? (
           <div className="flex h-64 items-center justify-center">
             <div className="flex flex-col items-center gap-2">
-              <Loader2 className="h-6 w-6 animate-spin text-indigo-600" />
-              <span className="text-xs text-slate-500">Loading proposals...</span>
+              <Loader2 className="h-6 w-6 animate-spin text-indigo-600 dark:text-indigo-400" />
+              <span className="text-xs text-slate-500 dark:text-slate-400">Loading proposals...</span>
             </div>
           </div>
         ) : filteredProposals.length === 0 ? (
           <div className="p-12 text-center">
             <FileText className="mx-auto h-10 w-10 text-slate-300" />
-            <h3 className="mt-2 text-sm font-bold text-slate-800">No Proposals Found</h3>
-            <p className="mt-1 text-xs text-slate-500 max-w-sm mx-auto">
+            <h3 className="mt-2 text-sm font-bold text-slate-800 dark:text-slate-100">No Proposals Found</h3>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
               Create your first customized commercial proposal or quote to present to decision makers.
             </p>
             <button
@@ -583,13 +583,13 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
             </button>
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {filteredProposals.map((p) => {
               const statusColors: Record<string, string> = {
-                Draft: 'bg-slate-100 text-slate-700 border-slate-200',
-                Sent: 'bg-amber-50 text-amber-700 border-amber-200',
-                Approved: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-                Declined: 'bg-rose-50 text-rose-700 border-rose-200',
+                Draft: 'bg-slate-100 text-slate-700 dark:text-slate-200 border-slate-200',
+                Sent: 'bg-amber-50 text-amber-700 dark:text-amber-300 border-amber-200',
+                Approved: 'bg-emerald-50 text-emerald-700 dark:text-emerald-300 border-emerald-200',
+                Declined: 'bg-rose-50 text-rose-700 dark:text-rose-300 border-rose-200',
               };
 
               return (
@@ -599,12 +599,12 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
                 >
                   <div className="space-y-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono text-xs font-semibold text-indigo-600">
+                      <span className="font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-400">
                         PROP-{String(p.id).padStart(3, '0')}
                       </span>
                       <h3
                         onClick={() => setPreviewProposal(p)}
-                        className="text-sm font-bold text-slate-900 hover:text-indigo-600 cursor-pointer truncate"
+                        className="text-sm font-bold text-slate-900 dark:text-white hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer truncate"
                       >
                         {p.title}
                       </h3>
@@ -617,10 +617,10 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-3 text-xs text-slate-500 flex-wrap">
+                    <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
                       <span className="flex items-center gap-1">
-                        <Building className="h-3.5 w-3.5 text-slate-400" />
-                        <span className="font-medium text-slate-700">{p.lead_company || p.company_name || 'Client Account'}</span>
+                        <Building className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
+                        <span className="font-medium text-slate-700 dark:text-slate-200">{p.lead_company || p.company_name || 'Client Account'}</span>
                       </span>
                       <span>•</span>
                       <span>Client: {p.client_contact_name || p.lead_name || 'Buyer'}</span>
@@ -637,14 +637,14 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
 
                   <div className="flex items-center gap-4 shrink-0">
                     <div className="text-right">
-                      <p className="text-base font-bold text-slate-900">${p.total_amount.toLocaleString()} {p.currency}</p>
-                      <p className="text-[10px] text-slate-400">{p.line_items?.length || 1} line item(s)</p>
+                      <p className="text-base font-bold text-slate-900 dark:text-white">${p.total_amount.toLocaleString()} {p.currency}</p>
+                      <p className="text-[10px] text-slate-400 dark:text-slate-500">{p.line_items?.length || 1} line item(s)</p>
                     </div>
 
                     <div className="flex items-center gap-1.5">
                       <button
                         onClick={() => setPreviewProposal(p)}
-                        className="rounded-lg border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50 hover:text-indigo-600 transition-colors"
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
                         title="View / Print Formal PDF"
                       >
                         <Eye className="h-4 w-4" />
@@ -652,7 +652,7 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
 
                       <button
                         onClick={() => openEmailModal(p)}
-                        className="rounded-lg border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50 hover:text-indigo-600 transition-colors"
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
                         title="Email to Client"
                       >
                         <Mail className="h-4 w-4" />
@@ -660,7 +660,7 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
 
                       <button
                         onClick={() => openEdit(p)}
-                        className="rounded-lg border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors"
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors"
                         title="Edit Proposal"
                       >
                         <Edit className="h-4 w-4" />
@@ -669,7 +669,7 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
                       {p.status === 'Sent' && (
                         <button
                           onClick={() => handleUpdateStatus(p.id, 'Approved')}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 px-2.5 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-500/15"
                           title="Mark Proposal as Approved & Deal Won"
                         >
                           <Check className="h-3.5 w-3.5" />
@@ -679,7 +679,7 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
 
                       <button
                         onClick={() => handleDelete(p.id)}
-                        className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors"
+                        className="rounded-lg p-2 text-slate-400 dark:text-slate-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
                         title="Delete Proposal"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -696,20 +696,20 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
       {/* Create / Edit Proposal Modal */}
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs overflow-y-auto">
-          <div className="w-full max-w-3xl rounded-2xl bg-white p-6 shadow-2xl border border-slate-200 my-8 space-y-5 animate-in fade-in zoom-in-95">
-            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+          <div className="w-full max-w-3xl rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-2xl border border-slate-200 dark:border-slate-700 my-8 space-y-5 animate-in fade-in zoom-in-95">
+            <div className="flex items-start justify-between border-b border-slate-100 dark:border-slate-800/60 pb-3">
               <div>
-                <div className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700">
+                <div className="inline-flex items-center gap-1 rounded-full bg-indigo-50 dark:bg-indigo-500/10 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
                   <FileText className="h-3 w-3" />
                   <span>{isEditing ? 'Edit Proposal' : 'Commercial Agreement Builder'}</span>
                 </div>
-                <h3 className="mt-1 text-lg font-bold text-slate-900">
+                <h3 className="mt-1 text-lg font-bold text-slate-900 dark:text-white">
                   {isEditing ? `Edit Proposal #${editingId}` : 'Draft Enterprise Proposal & Quote'}
                 </h3>
               </div>
               <button
                 onClick={() => setShowModal(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                className="rounded-lg p-1 text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-600 dark:hover:text-slate-300"
               >
                 ✕
               </button>
@@ -719,10 +719,10 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
             <div className="rounded-xl border border-indigo-100 bg-gradient-to-r from-indigo-50/70 to-purple-50/70 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="space-y-0.5">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-900">
-                  <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+                  <Sparkles className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
                   <span>AI Proposal Copilot</span>
                 </div>
-                <p className="text-[11px] text-slate-600">
+                <p className="text-[11px] text-slate-600 dark:text-slate-300">
                   Auto-draft customized enterprise scope of work and realistic line items based on selected account.
                 </p>
               </div>
@@ -731,7 +731,7 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
                 <select
                   value={proposalType}
                   onChange={(e) => setProposalType(e.target.value)}
-                  className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-xs text-slate-700 focus:outline-none"
+                  className="rounded-lg border border-indigo-200 dark:border-indigo-500/30 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
                 >
                   <option value="enterprise_saas">Enterprise SaaS &amp; Cloud</option>
                   <option value="services_sow">Implementation &amp; SOW</option>
@@ -753,11 +753,11 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Associated Lead / Account</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Associated Lead / Account</label>
                 <select
                   value={selectedLeadId}
                   onChange={(e) => handleLeadSelect(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 p-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                 >
                   <option value="">Select an account deal...</option>
                   {leads.map((l) => (
@@ -769,88 +769,88 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Proposal Title</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Proposal Title</label>
                 <input
                   type="text"
                   value={proposalTitle}
                   onChange={(e) => setProposalTitle(e.target.value)}
                   placeholder="e.g. Acme Corp - Enterprise Cloud License & SOW"
-                  className="w-full rounded-xl border border-slate-200 p-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Client Decision Maker Name</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Client Decision Maker Name</label>
                 <input
                   type="text"
                   value={clientContactName}
                   onChange={(e) => setClientContactName(e.target.value)}
                   placeholder="e.g. Sarah Jenkins, CTO"
-                  className="w-full rounded-xl border border-slate-200 p-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Client Email Address</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Client Email Address</label>
                 <input
                   type="email"
                   value={clientContactEmail}
                   onChange={(e) => setClientContactEmail(e.target.value)}
                   placeholder="s.jenkins@acmecorp.com"
-                  className="w-full rounded-xl border border-slate-200 p-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Company Signatory Name</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Company Signatory Name</label>
                 <input
                   type="text"
                   value={companySignerName}
                   onChange={(e) => setCompanySignerName(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 p-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Quote Valid Until</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Quote Valid Until</label>
                 <input
                   type="date"
                   value={validUntil}
                   onChange={(e) => setValidUntil(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 p-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                 />
               </div>
             </div>
 
             {/* Scope of Work */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Scope of Work &amp; Solution Overview</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Scope of Work &amp; Solution Overview</label>
               <textarea
                 rows={4}
                 value={scopeOfWork}
                 onChange={(e) => setScopeOfWork(e.target.value)}
                 placeholder="Detailed commercial deliverables, implementation milestones, software platform tiers, and SLA commitments..."
-                className="w-full rounded-xl border border-slate-200 p-2.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none font-sans"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none font-sans"
               />
             </div>
 
             {/* Line Items Table */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-slate-700">Itemized Commercial Quotation</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-200">Itemized Commercial Quotation</label>
                 <button
                   type="button"
                   onClick={addLineItem}
-                  className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:text-indigo-800"
+                  className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:text-indigo-800"
                 >
                   <Plus className="h-3 w-3" />
                   <span>Add Line Item</span>
                 </button>
               </div>
 
-              <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                  <thead className="bg-slate-50 dark:bg-slate-800/50 text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                     <tr>
                       <th className="px-3 py-2">Item Description</th>
                       <th className="px-3 py-2 w-28">Category</th>
@@ -860,7 +860,7 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
                       <th className="px-2 py-2 w-10 text-center"></th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {lineItems.map((item, idx) => (
                       <tr key={item.id || idx}>
                         <td className="px-3 py-2">
@@ -886,7 +886,7 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
                             min="1"
                             value={item.quantity}
                             onChange={(e) => updateLineItem(idx, 'quantity', e.target.value)}
-                            className="w-12 text-center rounded-md border border-slate-200 p-1 text-xs focus:outline-none"
+                            className="w-12 text-center rounded-md border border-slate-200 dark:border-slate-700 p-1 text-xs focus:outline-none"
                           />
                         </td>
                         <td className="px-3 py-2 text-right">
@@ -894,10 +894,10 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
                             type="number"
                             value={item.unit_price}
                             onChange={(e) => updateLineItem(idx, 'unit_price', e.target.value)}
-                            className="w-20 text-right rounded-md border border-slate-200 p-1 text-xs focus:outline-none"
+                            className="w-20 text-right rounded-md border border-slate-200 dark:border-slate-700 p-1 text-xs focus:outline-none"
                           />
                         </td>
-                        <td className="px-3 py-2 text-right font-bold text-slate-800">
+                        <td className="px-3 py-2 text-right font-bold text-slate-800 dark:text-slate-100">
                           ${(item.total || 0).toLocaleString()}
                         </td>
                         <td className="px-2 py-2 text-center">
@@ -905,7 +905,7 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
                             <button
                               type="button"
                               onClick={() => removeLineItem(idx)}
-                              className="text-slate-400 hover:text-rose-600"
+                              className="text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400"
                             >
                               ✕
                             </button>
@@ -914,10 +914,10 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
                       </tr>
                     ))}
                   </tbody>
-                  <tfoot className="bg-slate-50 font-bold">
+                  <tfoot className="bg-slate-50 dark:bg-slate-800/50 font-bold">
                     <tr>
-                      <td colSpan={4} className="px-3 py-2 text-right text-slate-700">Total Commercial Investment:</td>
-                      <td className="px-3 py-2 text-right text-base text-indigo-700">${totalAmount.toLocaleString()} USD</td>
+                      <td colSpan={4} className="px-3 py-2 text-right text-slate-700 dark:text-slate-200">Total Commercial Investment:</td>
+                      <td className="px-3 py-2 text-right text-base text-indigo-700 dark:text-indigo-300">${totalAmount.toLocaleString()} USD</td>
                       <td></td>
                     </tr>
                   </tfoot>
@@ -927,33 +927,33 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
 
             {/* Terms & Conditions */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Commercial Terms &amp; Guarantees</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Commercial Terms &amp; Guarantees</label>
               <textarea
                 rows={2}
                 value={terms}
                 onChange={(e) => setTerms(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 p-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
               />
             </div>
 
             {/* Actions */}
-            <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-              <span className="text-xs text-slate-500">
-                Total Quoted: <span className="font-bold text-slate-900">${totalAmount.toLocaleString()} USD</span>
+            <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800/60">
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                Total Quoted: <span className="font-bold text-slate-900 dark:text-white">${totalAmount.toLocaleString()} USD</span>
               </span>
 
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setShowModal(false)}
-                  className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSaveProposal('Draft')}
-                  className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50 shadow-2xs"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-bold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-2xs"
                 >
                   Save as Draft
                 </button>
@@ -974,14 +974,14 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
       {/* Preview / Formal PDF View Modal */}
       {previewProposal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs overflow-y-auto print:p-0 print:bg-white">
-          <div className="w-full max-w-4xl rounded-2xl bg-white p-8 shadow-2xl border border-slate-200 my-8 space-y-6 animate-in fade-in zoom-in-95 print:border-none print:shadow-none print:my-0 print:p-4">
+          <div className="w-full max-w-4xl rounded-2xl bg-white dark:bg-slate-900 p-8 shadow-2xl border border-slate-200 dark:border-slate-700 my-8 space-y-6 animate-in fade-in zoom-in-95 print:border-none print:shadow-none print:my-0 print:p-4">
             {/* Top Toolbar (Hidden on Print) */}
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4 print:hidden">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800/60 pb-4 print:hidden">
               <div className="flex items-center gap-2">
-                <span className="font-mono text-xs font-bold text-indigo-600">
+                <span className="font-mono text-xs font-bold text-indigo-600 dark:text-indigo-400">
                   PROP-{String(previewProposal.id).padStart(3, '0')}
                 </span>
-                <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700 border border-indigo-200">
+                <span className="rounded-md bg-indigo-50 dark:bg-indigo-500/10 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/30">
                   {previewProposal.status}
                 </span>
               </div>
@@ -989,9 +989,9 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-2xs"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-2xs"
                 >
-                  <Printer className="h-3.5 w-3.5 text-slate-500" />
+                  <Printer className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
                   <span>Print / Save PDF</span>
                 </button>
                 <button
@@ -1006,7 +1006,7 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
                 </button>
                 <button
                   onClick={() => setPreviewProposal(null)}
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                  className="rounded-lg p-1.5 text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-600 dark:hover:text-slate-300"
                 >
                   ✕
                 </button>
@@ -1014,66 +1014,66 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
             </div>
 
             {/* Document Letterhead */}
-            <div className="flex items-start justify-between border-b border-slate-200 pb-6">
+            <div className="flex items-start justify-between border-b border-slate-200 dark:border-slate-700 pb-6">
               <div>
                 <div className="flex items-center gap-2">
                   <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white font-bold text-sm">
                     LT
                   </div>
                   <div>
-                    <h2 className="text-base font-bold text-slate-900 tracking-tight">LeadTrack Enterprise Solutions</h2>
-                    <p className="text-[11px] text-slate-500">Commercial Contract &amp; Services Agreement</p>
+                    <h2 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">LeadTrack Enterprise Solutions</h2>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">Commercial Contract &amp; Services Agreement</p>
                   </div>
                 </div>
-                <div className="mt-3 text-xs text-slate-500 space-y-0.5">
+                <div className="mt-3 text-xs text-slate-500 dark:text-slate-400 space-y-0.5">
                   <p>100 Innovation Boulevard, Suite 500</p>
                   <p>San Francisco, CA 94105 • support@leadtrack.io</p>
                 </div>
               </div>
 
               <div className="text-right space-y-1">
-                <p className="text-xl font-extrabold text-slate-900 tracking-tight">COMMERCIAL QUOTE</p>
-                <p className="font-mono text-xs font-semibold text-slate-600">
+                <p className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">COMMERCIAL QUOTE</p>
+                <p className="font-mono text-xs font-semibold text-slate-600 dark:text-slate-300">
                   Quote #: PROP-{String(previewProposal.id).padStart(4, '0')}
                 </p>
-                <p className="text-xs text-slate-500">Date Issued: {new Date(previewProposal.created_at).toLocaleDateString()}</p>
-                <p className="text-xs font-semibold text-amber-700">Valid Through: {previewProposal.valid_until}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Date Issued: {new Date(previewProposal.created_at).toLocaleDateString()}</p>
+                <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">Valid Through: {previewProposal.valid_until}</p>
               </div>
             </div>
 
             {/* Prepared For & By */}
-            <div className="grid grid-cols-2 gap-8 rounded-xl bg-slate-50 p-4 border border-slate-100">
+            <div className="grid grid-cols-2 gap-8 rounded-xl bg-slate-50 dark:bg-slate-800/50 p-4 border border-slate-100 dark:border-slate-800/60">
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Prepared For (Client)</p>
-                <p className="mt-1 text-sm font-bold text-slate-900">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">Prepared For (Client)</p>
+                <p className="mt-1 text-sm font-bold text-slate-900 dark:text-white">
                   {previewProposal.lead_company || previewProposal.company_name || 'Client Enterprise'}
                 </p>
-                <p className="text-xs text-slate-600 font-medium">{previewProposal.client_contact_name || 'Executive Signatory'}</p>
-                <p className="text-xs text-slate-500">{previewProposal.client_contact_email || previewProposal.lead_email || 'client@company.com'}</p>
+                <p className="text-xs text-slate-600 dark:text-slate-300 font-medium">{previewProposal.client_contact_name || 'Executive Signatory'}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">{previewProposal.client_contact_email || previewProposal.lead_email || 'client@company.com'}</p>
               </div>
 
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Prepared By (Company)</p>
-                <p className="mt-1 text-sm font-bold text-slate-900">LeadTrack Global Corp</p>
-                <p className="text-xs text-slate-600 font-medium">{previewProposal.company_signer_name || previewProposal.created_by_name || 'Account Executive'}</p>
-                <p className="text-xs text-slate-500">Authorized Commercial Representative</p>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">Prepared By (Company)</p>
+                <p className="mt-1 text-sm font-bold text-slate-900 dark:text-white">LeadTrack Global Corp</p>
+                <p className="text-xs text-slate-600 dark:text-slate-300 font-medium">{previewProposal.company_signer_name || previewProposal.created_by_name || 'Account Executive'}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Authorized Commercial Representative</p>
               </div>
             </div>
 
             {/* Proposal Title & Scope */}
             <div>
-              <h3 className="text-base font-bold text-slate-900">{previewProposal.title}</h3>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">{previewProposal.title}</h3>
               {previewProposal.scope_of_work && (
-                <div className="mt-2 rounded-xl border border-slate-100 bg-white p-4 text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">
+                <div className="mt-2 rounded-xl border border-slate-100 dark:border-slate-800/60 bg-white dark:bg-slate-900 p-4 text-xs text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-wrap">
                   {previewProposal.scope_of_work}
                 </div>
               )}
             </div>
 
             {/* Itemized Line Items Table */}
-            <div className="rounded-xl border border-slate-200 overflow-hidden">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
               <table className="w-full text-left text-xs">
-                <thead className="bg-slate-100/70 text-[11px] font-bold text-slate-600 uppercase">
+                <thead className="bg-slate-100/70 text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase">
                   <tr>
                     <th className="px-4 py-2.5">Line Description</th>
                     <th className="px-4 py-2.5">Category</th>
@@ -1082,28 +1082,28 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
                     <th className="px-4 py-2.5 text-right">Total Amount</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {Array.isArray(previewProposal.line_items) && previewProposal.line_items.length > 0 ? (
                     previewProposal.line_items.map((item, idx) => (
                       <tr key={idx}>
-                        <td className="px-4 py-3 font-medium text-slate-900">{item.description}</td>
-                        <td className="px-4 py-3 text-slate-500">{item.category || 'Deliverable'}</td>
+                        <td className="px-4 py-3 font-medium text-slate-900 dark:text-white">{item.description}</td>
+                        <td className="px-4 py-3 text-slate-500 dark:text-slate-400">{item.category || 'Deliverable'}</td>
                         <td className="px-4 py-3 text-center">{item.quantity}</td>
-                        <td className="px-4 py-3 text-right text-slate-600">${item.unit_price.toLocaleString()}</td>
-                        <td className="px-4 py-3 text-right font-bold text-slate-900">${item.total.toLocaleString()}</td>
+                        <td className="px-4 py-3 text-right text-slate-600 dark:text-slate-300">${item.unit_price.toLocaleString()}</td>
+                        <td className="px-4 py-3 text-right font-bold text-slate-900 dark:text-white">${item.total.toLocaleString()}</td>
                       </tr>
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={4} className="px-4 py-3 font-medium text-slate-900">Commercial Services &amp; Platform License</td>
-                      <td className="px-4 py-3 text-right font-bold text-slate-900">${previewProposal.total_amount.toLocaleString()}</td>
+                      <td colSpan={4} className="px-4 py-3 font-medium text-slate-900 dark:text-white">Commercial Services &amp; Platform License</td>
+                      <td className="px-4 py-3 text-right font-bold text-slate-900 dark:text-white">${previewProposal.total_amount.toLocaleString()}</td>
                     </tr>
                   )}
                 </tbody>
-                <tfoot className="bg-slate-50 font-bold border-t border-slate-200">
+                <tfoot className="bg-slate-50 dark:bg-slate-800/50 font-bold border-t border-slate-200 dark:border-slate-700">
                   <tr>
-                    <td colSpan={4} className="px-4 py-3 text-right text-slate-700">Grand Total Investment:</td>
-                    <td className="px-4 py-3 text-right text-base text-indigo-700">
+                    <td colSpan={4} className="px-4 py-3 text-right text-slate-700 dark:text-slate-200">Grand Total Investment:</td>
+                    <td className="px-4 py-3 text-right text-base text-indigo-700 dark:text-indigo-300">
                       ${previewProposal.total_amount.toLocaleString()} {previewProposal.currency}
                     </td>
                   </tr>
@@ -1114,32 +1114,32 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
             {/* Terms */}
             {previewProposal.terms && (
               <div className="space-y-1">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Terms &amp; Conditions</p>
-                <p className="text-xs text-slate-600 leading-relaxed rounded-xl bg-slate-50 p-3 border border-slate-100">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">Terms &amp; Conditions</p>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3 border border-slate-100 dark:border-slate-800/60">
                   {previewProposal.terms}
                 </p>
               </div>
             )}
 
             {/* Signatures */}
-            <div className="pt-6 border-t border-slate-200 grid grid-cols-2 gap-12">
+            <div className="pt-6 border-t border-slate-200 dark:border-slate-700 grid grid-cols-2 gap-12">
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Authorized Vendor Signature</p>
-                <div className="mt-8 border-b border-slate-300 pb-1">
-                  <p className="font-serif italic text-base text-slate-800">{previewProposal.company_signer_name || 'Commercial Rep'}</p>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">Authorized Vendor Signature</p>
+                <div className="mt-8 border-b border-slate-300 dark:border-slate-600 pb-1">
+                  <p className="font-serif italic text-base text-slate-800 dark:text-slate-100">{previewProposal.company_signer_name || 'Commercial Rep'}</p>
                 </div>
-                <div className="flex justify-between text-[11px] text-slate-500 pt-1">
+                <div className="flex justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-1">
                   <span>Signatory: {previewProposal.company_signer_name || 'Executive'}</span>
                   <span>Date: {new Date().toLocaleDateString()}</span>
                 </div>
               </div>
 
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Client Acceptance Signature</p>
-                <div className="mt-8 border-b border-slate-300 pb-1">
-                  <p className="font-serif italic text-base text-slate-400">(Awaiting Countersignature)</p>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">Client Acceptance Signature</p>
+                <div className="mt-8 border-b border-slate-300 dark:border-slate-600 pb-1">
+                  <p className="font-serif italic text-base text-slate-400 dark:text-slate-500">(Awaiting Countersignature)</p>
                 </div>
-                <div className="flex justify-between text-[11px] text-slate-500 pt-1">
+                <div className="flex justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-1">
                   <span>Signatory: {previewProposal.client_contact_name || 'Client Authorizer'}</span>
                   <span>Date: __________________</span>
                 </div>
@@ -1152,20 +1152,20 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
       {/* Email Proposal Modal */}
       {emailProposal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95">
-            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-2xl border border-slate-200 dark:border-slate-700 space-y-4 animate-in fade-in zoom-in-95">
+            <div className="flex items-start justify-between border-b border-slate-100 dark:border-slate-800/60 pb-3">
               <div>
-                <div className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700">
+                <div className="inline-flex items-center gap-1 rounded-full bg-indigo-50 dark:bg-indigo-500/10 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
                   <Mail className="h-3 w-3" />
                   <span>Dispatch Proposal to Client</span>
                 </div>
-                <h3 className="mt-1 text-base font-bold text-slate-900">
+                <h3 className="mt-1 text-base font-bold text-slate-900 dark:text-white">
                   Email Proposal: {emailProposal.title}
                 </h3>
               </div>
               <button
                 onClick={() => setEmailProposal(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                className="rounded-lg p-1 text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-600 dark:hover:text-slate-300"
               >
                 ✕
               </button>
@@ -1173,40 +1173,40 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
 
             <form onSubmit={handleSendEmailProposal} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">To (Client Email)</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">To (Client Email)</label>
                 <input
                   type="email"
                   required
                   value={emailProposal.client_contact_email || ''}
                   onChange={(e) => setEmailProposal({ ...emailProposal, client_contact_email: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 p-2 text-xs text-slate-800 focus:outline-none focus:border-indigo-500"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Subject</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Subject</label>
                 <input
                   type="text"
                   required
                   value={emailSubject}
                   onChange={(e) => setEmailSubject(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 p-2 text-xs text-slate-800 focus:outline-none focus:border-indigo-500"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Email Body &amp; Proposal Summary</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Email Body &amp; Proposal Summary</label>
                 <textarea
                   rows={6}
                   required
                   value={emailMessage}
                   onChange={(e) => setEmailMessage(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-xs text-slate-800 focus:outline-none focus:border-indigo-500 font-sans"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500 font-sans"
                 />
               </div>
 
-              <div className="rounded-xl bg-slate-50 p-3 border border-slate-100 text-[11px] text-slate-500 flex items-center gap-2">
-                <FileCheck className="h-4 w-4 text-emerald-600 shrink-0" />
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 p-3 border border-slate-100 dark:border-slate-800/60 text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-2">
+                <FileCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <span>Attaches itemized commercial scope of work (${emailProposal.total_amount.toLocaleString()} USD) and logs touchpoint in CRM history.</span>
               </div>
 
@@ -1214,7 +1214,7 @@ export const ProposalsPage: React.FC<ProposalsPageProps> = ({ onNavigate, presel
                 <button
                   type="button"
                   onClick={() => setEmailProposal(null)}
-                  className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Cancel
                 </button>

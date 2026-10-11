@@ -1,25 +1,14 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   CheckCircle2,
   Send,
   ArrowRight,
-  ShieldCheck,
-  Building,
-  Mail,
-  Phone,
-  MapPin,
-  User,
-  FileText,
-  Globe,
-  Briefcase,
-  Users,
-  Clock,
   Sparkles,
   Copy,
   Check,
-  HelpCircle,
+  Lock,
 } from 'lucide-react';
-import { LeadRegion } from '../types';
+import { useAuth } from '../context/AuthContext';
 
 interface PublicIntakeFormProps {
   onGoToLogin: () => void;
@@ -32,45 +21,122 @@ export const PublicIntakeForm: React.FC<PublicIntakeFormProps> = ({
   onGoToPortal,
   isLoggedIn,
 }) => {
-  const [formData, setFormData] = useState({
-    name: '',
-    email: '',
-    phone: '',
-    role_title: '',
-    company: '',
-    company_website: '',
-    company_size: '11-50',
-    industry: 'B2B SaaS & Enterprise Technology',
-    region: 'West' as LeadRegion,
-    estimated_value: 25000,
-    priority: 'Medium' as 'High' | 'Medium' | 'Low',
-    preferred_channel: 'Email',
-    message: '',
-  });
+  const [formData, setFormData] = useState({ message: '' });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [submittedLeadInfo, setSubmittedLeadInfo] = useState<any>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [websiteItems, setWebsiteItems] = useState<Array<{ id: string; label: string }>>([]);
+  const [customFields, setCustomFields] = useState<
+    Array<{ id: string; label: string; type: string; required: boolean; placeholder: string; options: string }>
+  >([]);
+  // Selected website types are stored as checklist IDs (not labels) so the
+  // server can route the lead to the employees the admin assigned to those
+  // types, even if a label is renamed later.
+  const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
+  const [customValues, setCustomValues] = useState<Record<string, string>>({});
+  // Duplicate-email warning. Deliberately kept OUT of `errors` so it never
+  // blocks submit — the client can still fill and send the form.
+  const [emailDupWarning, setEmailDupWarning] = useState<string | null>(null);
+  const [checkingEmail, setCheckingEmail] = useState(false);
+  // The { login } hook backs both the header "Go to CRM" panel and the
+  // post-submission "Enter CRM" gate. Both authenticate real staff accounts
+  // (admin/employee) against the API — there is no shared client-portal login.
+  const { login } = useAuth();
+  // Email + password login opened by the header "Go to CRM" action and by the
+  // "Enter CRM" button on the post-submission confirmation card. The
+  // workspace must never open from either without credentials.
+  const [showCrmLogin, setShowCrmLogin] = useState(false);
+  const [crmLoginEmail, setCrmLoginEmail] = useState('');
+  const [crmLoginPassword, setCrmLoginPassword] = useState('');
+  const [crmLoginError, setCrmLoginError] = useState<string | null>(null);
+  const [crmLoginSubmitting, setCrmLoginSubmitting] = useState(false);
+
+  // The email input is an admin-managed field, so we resolve it dynamically
+  // by label/type — same rule the submit handler uses to map lead columns.
+  const emailField = customFields.find(
+    (f) => f.type === 'email' || /email/.test(f.label.toLowerCase())
+  );
+
+  const checkEmailDuplicate = async (value: string): Promise<boolean> => {
+    const email = (value || '').trim();
+    if (!email || !email.includes('@')) {
+      setEmailDupWarning(null);
+      return false;
+    }
+    try {
+      setCheckingEmail(true);
+      const res = await fetch(
+        `/api/leads/check-email?email=${encodeURIComponent(email)}`,
+        { cache: 'no-store' }
+      );
+      if (!res.ok) return false;
+      const data = await res.json();
+      if (data.exists) {
+        setEmailDupWarning('Email already registered');
+        return true;
+      }
+      setEmailDupWarning(null);
+      return false;
+    } catch {
+      // Lookup failure must never block the form.
+      setEmailDupWarning(null);
+      return false;
+    } finally {
+      setCheckingEmail(false);
+    }
+  };
+
+  useEffect(() => {
+    // Re-fetch the live config on mount, on window focus, and every 30s so
+    // admin edits to fields/checklist appear here without a manual refresh.
+    const refreshConfig = async () => {
+      try {
+        const res = await fetch('/api/client-form/config', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data.checklist)) setWebsiteItems(data.checklist);
+        if (Array.isArray(data.fields)) {
+          setCustomFields(data.fields.filter((f: any) => f.enabled !== false));
+        }
+      } catch {
+        // Config fetch failed — form still works without the dynamic sections
+      }
+    };
+
+    refreshConfig();
+    const handleFocus = () => refreshConfig();
+    const interval = setInterval(refreshConfig, 30000);
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      clearInterval(interval);
+    };
+  }, []);
+
+  const parseOptions = (opts: string): string[] => {
+    if (!opts) return [];
+    try {
+      const parsed = JSON.parse(opts);
+      if (Array.isArray(parsed)) return parsed.map(String);
+      return [];
+    } catch {
+      return opts
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+  };
 
   const validate = () => {
     const errs: Record<string, string> = {};
-    if (!formData.name.trim()) errs.name = 'Full name is required';
-    if (!formData.email.trim()) {
-      errs.email = 'Business email address is required';
-    } else if (!/\S+@\S+\.\S+/.test(formData.email)) {
-      errs.email = 'Please enter a valid email address';
-    }
-    if (!formData.phone.trim()) {
-      errs.phone = 'Contact phone number is required';
-    }
-    if (!formData.company.trim()) {
-      errs.company = 'Company or organization name is required';
-    }
-    if (!formData.region) {
-      errs.region = 'Please select your operating region';
-    }
+    customFields.forEach((field) => {
+      if (field.required && !(customValues[field.id] || '').trim()) {
+        errs[field.id] = `${field.label} is required`;
+      }
+    });
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -81,27 +147,80 @@ export const PublicIntakeForm: React.FC<PublicIntakeFormProps> = ({
 
     setIsSubmitting(true);
     try {
-      // Build comprehensive message payload including role, size, and preferred channel
+      // Derive the core lead record from admin-managed fields by matching
+      // label keywords. Missing values fall back to generic placeholders so
+      // the form only ever shows what the admin configured.
+      const labelOf = (keywords: string[]) =>
+        customFields.find((f) => keywords.some((k) => f.label.toLowerCase().includes(k)));
+      const valueOf = (field?: { id: string }) =>
+        field ? (customValues[field.id] || '').trim() : '';
+
+      const nameField = customFields.find(
+        (f) => /name/.test(f.label.toLowerCase()) && !/(company|organization|business)/.test(f.label.toLowerCase())
+      );
+      const emailField = labelOf(['email']);
+
+      // Check for a duplicate email FIRST so the red warning is shown, but it
+      // is deliberately non-blocking — we never return early here, the form
+      // still submits even if this address is already registered.
+      await checkEmailDuplicate(valueOf(emailField));
+      const phoneField = labelOf(['phone', 'contact number', 'mobile']);
+      const companyField = labelOf(['company', 'organization']);
+      const regionField = labelOf(['region', 'territory', 'location']);
+
+      const leadName = valueOf(nameField) || 'Website Inquiry';
+      const leadEmail = valueOf(emailField) || 'inquiry@website-form.com';
+      const leadPhone = valueOf(phoneField) || 'N/A';
+      const leadCompany = valueOf(companyField) || null;
+      const leadRegion = valueOf(regionField) || 'Other';
+
+      // Assemble the message from notes + website types + admin fields that
+      // aren't already captured as core lead columns (avoids duplication).
+      const mappedIds = new Set(
+        [nameField, emailField, phoneField, companyField, regionField]
+          .filter((f): f is { id: string } => Boolean(f))
+          .map((f) => f.id)
+      );
+      const selectedTypeLabels = selectedTypes
+        .map((id) => websiteItems.find((item) => String(item.id) === id)?.label)
+        .filter((label): label is string => Boolean(label));
+      const websiteTypesLine =
+        selectedTypeLabels.length > 0 ? `Website Types Needed: ${selectedTypeLabels.join(', ')}` : '';
+      const customFieldLines = customFields
+        .filter((field) => !mappedIds.has(field.id))
+        .map((field) => {
+          const val = (customValues[field.id] || '').trim();
+          return val ? `${field.label}: ${val}` : '';
+        })
+        .filter(Boolean);
       const richMessage = [
         formData.message ? formData.message.trim() : 'Prospective client inquiry.',
-        formData.role_title ? `Role: ${formData.role_title}` : '',
-        formData.company_website ? `Website: ${formData.company_website}` : '',
-        `Company Size: ${formData.company_size} employees`,
-        `Industry: ${formData.industry}`,
-        `Preferred Contact: ${formData.preferred_channel}`,
+        websiteTypesLine,
+        ...customFieldLines,
       ]
         .filter(Boolean)
         .join(' | ');
 
+      const customValuesPayload: Record<string, string> = {};
+      customFields.forEach((field) => {
+        customValuesPayload[field.id] = (customValues[field.id] || '').trim();
+      });
+
       const payload = {
-        name: formData.name.trim(),
-        email: formData.email.trim(),
-        phone: formData.phone.trim(),
-        company: formData.company.trim(),
-        region: formData.region,
-        priority: formData.priority,
-        estimated_value: formData.estimated_value,
+        name: leadName,
+        email: leadEmail,
+        phone: leadPhone,
+        company: leadCompany,
+        region: leadRegion,
+        priority: 'Medium',
+        estimated_value: 25000,
         message: richMessage,
+        custom_values: customValuesPayload,
+        // Drives website-type routing: which employee(s) build what the
+        // client asked for.
+        website_type_ids: selectedTypes
+          .map((id) => Number(id))
+          .filter((n) => Number.isInteger(n) && n > 0),
       };
 
       const res = await fetch('/api/leads', {
@@ -127,22 +246,31 @@ export const PublicIntakeForm: React.FC<PublicIntakeFormProps> = ({
 
   const handleFillDemo = () => {
     const timestamp = Math.floor(100 + Math.random() * 900);
-    setFormData({
+    const samples: Record<string, string> = {
       name: 'Dr. Evelyn Vance',
       email: `evelyn.vance@vanguardbio${timestamp}.com`,
       phone: '(415) 892-3401',
-      role_title: 'Chief Technology Officer',
       company: 'Vanguard Biometrics Global',
-      company_website: 'https://vanguardbiometrics.com',
-      company_size: '51-200',
-      industry: 'B2B SaaS & Enterprise Technology',
       region: 'West',
-      estimated_value: 50000,
-      priority: 'High',
-      preferred_channel: 'Video Meeting',
-      message:
-        'We are consolidating our enterprise operations across 3 regional hubs. Evaluating automated pipeline assignment, CRM data synchronization, and support handoff workflows for Q4 rollout.',
+    };
+    const matches = (label: string, keywords: string[]) =>
+      keywords.some((k) => label.toLowerCase().includes(k));
+    const updated = { ...customValues };
+    customFields.forEach((field) => {
+      if (matches(field.label, ['name']) && !matches(field.label, ['company', 'organization'])) {
+        updated[field.id] = samples.name;
+      } else if (matches(field.label, ['email'])) {
+        updated[field.id] = samples.email;
+      } else if (matches(field.label, ['phone', 'mobile'])) {
+        updated[field.id] = samples.phone;
+      } else if (matches(field.label, ['company', 'organization'])) {
+        updated[field.id] = samples.company;
+      } else if (matches(field.label, ['region', 'territory', 'location'])) {
+        updated[field.id] = samples.region;
+      }
     });
+    setCustomValues(updated);
+    setFormData({ message: 'We are consolidating our enterprise operations across 3 regional hubs. Evaluating automated pipeline assignment, CRM data synchronization, and support handoff workflows for Q4 rollout.' });
     setErrors({});
   };
 
@@ -154,76 +282,163 @@ export const PublicIntakeForm: React.FC<PublicIntakeFormProps> = ({
   };
 
   const handleReset = () => {
-    setFormData({
-      name: '',
-      email: '',
-      phone: '',
-      role_title: '',
-      company: '',
-      company_website: '',
-      company_size: '11-50',
-      industry: 'B2B SaaS & Enterprise Technology',
-      region: 'West',
-      estimated_value: 25000,
-      priority: 'Medium',
-      preferred_channel: 'Email',
-      message: '',
-    });
+    setFormData({ message: '' });
     setErrors({});
     setIsSubmitted(false);
+    setSelectedTypes([]);
+    setCustomValues({});
+    setEmailDupWarning(null);
+    setCheckingEmail(false);
+    setShowCrmLogin(false);
+  };
+
+  // Header + post-submission login: validates email + password via the same
+  // endpoint the CRM login page uses, then opens the workspace only on success.
+  const handleCrmLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!crmLoginEmail.trim() || !crmLoginPassword) {
+      setCrmLoginError('Enter your email and password to continue.');
+      return;
+    }
+    try {
+      setCrmLoginSubmitting(true);
+      setCrmLoginError(null);
+      const result = await login(crmLoginEmail.trim(), crmLoginPassword);
+      if (result.success) {
+        setCrmLoginEmail('');
+        setCrmLoginPassword('');
+        setShowCrmLogin(false);
+        onGoToPortal?.();
+      } else {
+        setCrmLoginError(result.error || 'Invalid email or password. Please try again.');
+      }
+    } finally {
+      setCrmLoginSubmitting(false);
+    }
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-between">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-800/50 flex flex-col justify-between">
       {/* Top Header */}
-      <header className="border-b border-slate-200 bg-white sticky top-0 z-30 shadow-2xs">
+      <header className="border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 sticky top-0 z-30 shadow-2xs">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-white font-bold text-sm shadow-xs">
               LT
             </div>
             <div>
-              <span className="text-sm font-bold tracking-tight text-slate-900 block leading-tight">
+              <span className="text-sm font-bold tracking-tight text-slate-900 dark:text-white block leading-tight">
                 LeadTrack Enterprise
               </span>
-              <span className="text-[11px] text-slate-500 block leading-tight">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 block leading-tight">
                 Client Inquiry & Solutions Intake
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="relative flex items-center gap-2">
             <button
               type="button"
               onClick={handleCopyLink}
               id="copy-client-form-link-btn"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shadow-2xs"
               title="Copy shareable link to send to clients"
             >
-              {copiedLink ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5 text-slate-500" />}
+              {copiedLink ? <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />}
               <span>{copiedLink ? 'Link Copied!' : 'Copy Form Link'}</span>
             </button>
 
-            {isLoggedIn ? (
-              <button
-                type="button"
-                onClick={onGoToPortal}
-                id="intake-back-to-portal-btn"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 transition-colors"
+            {/* Single navigation action. Clicking it opens an inline email +
+                password login (admin & employee accounts) instead of entering
+                the workspace directly, so the CRM is always behind a
+                credential check from this page. */}
+            <button
+              type="button"
+              onClick={() => {
+                setShowCrmLogin((v) => !v);
+                setCrmLoginError(null);
+              }}
+              id="intake-crm-access-btn"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 transition-colors"
+            >
+              <span>{isLoggedIn ? 'Go to CRM' : 'CRM Login'}</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+
+            {/* Email + password login panel anchored under the header action. */}
+            {showCrmLogin && (
+              <div
+                id="intake-crm-login-panel"
+                className="absolute right-0 top-full z-50 mt-2 w-80 rounded-xl border border-indigo-100 bg-white dark:bg-slate-900 p-4 text-left shadow-xl"
               >
-                <span>Back to CRM</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onGoToLogin}
-                id="intake-employee-login-btn"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition-colors"
-              >
-                <span>Team Login</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
+                <div className="flex items-center gap-2">
+                  <Lock className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                  <p className="text-xs font-bold text-slate-900 dark:text-white">
+                    CRM Login &middot; Admin &amp; Employees
+                  </p>
+                </div>
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                  Enter your email and password to open the CRM workspace.
+                </p>
+                <form onSubmit={handleCrmLoginSubmit} className="mt-3 space-y-2.5">
+                  <input
+                    type="email"
+                    id="intake-crm-login-email"
+                    value={crmLoginEmail}
+                    onChange={(e) => {
+                      setCrmLoginEmail(e.target.value);
+                      setCrmLoginError(null);
+                    }}
+                    placeholder="Email"
+                    autoFocus
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+                  />
+                  <input
+                    type="password"
+                    id="intake-crm-login-password"
+                    value={crmLoginPassword}
+                    onChange={(e) => {
+                      setCrmLoginPassword(e.target.value);
+                      setCrmLoginError(null);
+                    }}
+                    placeholder="Password"
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+                  />
+                  {crmLoginError && (
+                    <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">{crmLoginError}</p>
+                  )}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="submit"
+                      disabled={crmLoginSubmitting}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700 transition-colors disabled:opacity-50"
+                    >
+                      <span>{crmLoginSubmitting ? 'Signing in...' : 'Log in'}</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowCrmLogin(false);
+                        setCrmLoginError(null);
+                      }}
+                      className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowCrmLogin(false);
+                        onGoToLogin();
+                      }}
+                      className="ml-auto text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300"
+                    >
+                      Full login page
+                    </button>
+                  </div>
+                </form>
+              </div>
             )}
           </div>
         </div>
@@ -231,52 +446,52 @@ export const PublicIntakeForm: React.FC<PublicIntakeFormProps> = ({
 
       {/* Main Form Content */}
       <main className="mx-auto my-8 w-full max-w-3xl px-4 sm:px-6">
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-10 shadow-xs">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6 sm:p-10 shadow-xs">
           {isSubmitted ? (
             /* Submission Confirmation Card */
             <div className="text-center py-4 space-y-6 animate-in fade-in duration-300">
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 border border-emerald-100 shadow-xs">
+              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-100 shadow-xs">
                 <CheckCircle2 className="h-9 w-9" />
               </div>
 
               <div>
-                <h2 className="text-2xl font-bold tracking-tight text-slate-900">
+                <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
                   Client Details Received
                 </h2>
-                <p className="mt-2 text-sm text-slate-600 max-w-lg mx-auto leading-relaxed">
-                  Thank you, <strong className="text-slate-900">{formData.name}</strong>. Your inquiry has been logged into our CRM and routed to the territory specialist for your region.
+                <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 max-w-lg mx-auto leading-relaxed">
+                  Thank you, <strong className="text-slate-900 dark:text-white">{submittedLeadInfo?.name || 'New Client'}</strong>. Your inquiry has been logged into our CRM and routed to the territory specialist for your region.
                 </p>
               </div>
 
               {/* Receipt / Routing Summary */}
-              <div className="rounded-xl bg-slate-50 p-5 border border-slate-200 text-left text-xs text-slate-700 max-w-md mx-auto space-y-2.5">
-                <div className="flex justify-between items-center pb-2 border-b border-slate-200">
-                  <span className="font-semibold text-slate-500 uppercase tracking-wider text-[10px]">Reference</span>
-                  <span className="font-mono font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100">
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/50 p-5 border border-slate-200 dark:border-slate-700 text-left text-xs text-slate-700 dark:text-slate-200 max-w-md mx-auto space-y-2.5">
+                <div className="flex justify-between items-center pb-2 border-b border-slate-200 dark:border-slate-700">
+                  <span className="font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[10px]">Reference</span>
+                  <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-500/10 px-2 py-0.5 rounded border border-indigo-100">
                     #LEAD-{submittedLeadInfo?.id || Math.floor(1000 + Math.random() * 9000)}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Client / Contact:</span>
-                  <span className="font-medium text-slate-900">{formData.name} ({formData.company})</span>
+                  <span className="text-slate-500 dark:text-slate-400">Client / Contact:</span>
+                  <span className="font-medium text-slate-900 dark:text-white">{submittedLeadInfo?.name || 'New Client'} ({submittedLeadInfo?.company || 'N/A'})</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Business Email:</span>
-                  <span className="font-medium text-slate-900">{formData.email}</span>
+                  <span className="text-slate-500 dark:text-slate-400">Business Email:</span>
+                  <span className="font-medium text-slate-900 dark:text-white">{submittedLeadInfo?.email || '—'}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Territory / Region:</span>
-                  <span className="font-medium text-slate-900">{formData.region} Territory</span>
+                  <span className="text-slate-500 dark:text-slate-400">Territory / Region:</span>
+                  <span className="font-medium text-slate-900 dark:text-white">{submittedLeadInfo?.region || 'Other'} Territory</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Assigned Specialist:</span>
-                  <span className="font-semibold text-emerald-700">
+                  <span className="text-slate-500 dark:text-slate-400">Assigned Specialist:</span>
+                  <span className="font-semibold text-emerald-700 dark:text-emerald-300">
                     {submittedLeadInfo?.assigned_to_name || 'Sarah (West Regional Rep)'}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Expected SLA:</span>
-                  <span className="font-medium text-slate-900">Under 2 business hours</span>
+                  <span className="text-slate-500 dark:text-slate-400">Expected SLA:</span>
+                  <span className="font-medium text-slate-900 dark:text-white">Under 2 business hours</span>
                 </div>
               </div>
 
@@ -289,13 +504,23 @@ export const PublicIntakeForm: React.FC<PublicIntakeFormProps> = ({
                 >
                   Submit Another Inquiry
                 </button>
-                {isLoggedIn && (
+                {isLoggedIn ? (
                   <button
                     type="button"
                     onClick={onGoToPortal}
-                    className="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs"
+                    className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-5 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shadow-2xs"
                   >
                     View in CRM Workspace
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowCrmLogin((v) => !v)}
+                    id="intake-enter-crm-btn"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-5 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shadow-2xs"
+                  >
+                    <span>Enter CRM</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 )}
               </div>
@@ -303,13 +528,13 @@ export const PublicIntakeForm: React.FC<PublicIntakeFormProps> = ({
           ) : (
             /* Intake Form */
             <div>
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6 pb-5 border-b border-slate-100">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6 pb-5 border-b border-slate-100 dark:border-slate-800/60">
                 <div>
-                  <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+                  <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
                     Client Details Intake Form
                   </h1>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Please provide your contact and company details. Our automated territory engine will assign a dedicated rep.
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    Complete the details below. Our automated engine will route your inquiry to a dedicated rep.
                   </p>
                 </div>
 
@@ -317,7 +542,7 @@ export const PublicIntakeForm: React.FC<PublicIntakeFormProps> = ({
                   type="button"
                   onClick={handleFillDemo}
                   id="intake-fill-demo-btn"
-                  className="self-start sm:self-center inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition-colors shadow-2xs"
+                  className="self-start sm:self-center inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50 dark:bg-indigo-500/10 px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-500/15 transition-colors shadow-2xs"
                   title="Auto-fill sample client data for testing"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
@@ -326,349 +551,180 @@ export const PublicIntakeForm: React.FC<PublicIntakeFormProps> = ({
               </div>
 
               {errors.form && (
-                <div className="mb-5 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+                <div className="mb-5 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300">
                   {errors.form}
                 </div>
               )}
 
               <form onSubmit={handleSubmit} className="space-y-6" id="lead-intake-form">
-                {/* SECTION 1: CLIENT CONTACT DETAILS */}
+                {/* SECTION 1: CLIENT REQUIREMENTS (ADMIN-MANAGED FIELDS) */}
                 <div className="space-y-4">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                    1. Client Contact Details
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    1. Client Requirements
                   </h3>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {/* Full Name */}
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="intake-name-input">
-                        Full Name <span className="text-rose-500">*</span>
-                      </label>
-                      <div className="relative">
-                        <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
-                          <User className="h-4 w-4" />
-                        </div>
-                        <input
-                          type="text"
-                          id="intake-name-input"
-                          value={formData.name}
-                          onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                          placeholder="e.g. Jane Doe"
-                          className={`w-full rounded-lg border bg-white py-2 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:ring-2 ${
-                            errors.name
-                              ? 'border-rose-400 focus:ring-rose-200'
-                              : 'border-slate-300 focus:border-indigo-600 focus:ring-indigo-100'
-                          }`}
-                        />
-                      </div>
-                      {errors.name && (
-                        <p className="mt-1 text-[11px] text-rose-600 font-medium">{errors.name}</p>
-                      )}
+                  {customFields.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      {customFields.map((field) => {
+                        const val = customValues[field.id] || '';
+                        const inputClass = `w-full rounded-lg border bg-white dark:bg-slate-900 py-2 px-3 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-indigo-600 focus:outline-hidden focus:ring-2 focus:ring-indigo-100 ${
+                          errors[field.id] ? 'border-rose-400' : 'border-slate-300'
+                        }`;
+                        return (
+                          <div key={field.id} className={field.type === 'textarea' ? 'sm:col-span-2' : ''}>
+                            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1" htmlFor={`intake-custom-${field.id}`}>
+                              {field.label} {field.required && <span className="text-rose-500 dark:text-rose-400">*</span>}
+                            </label>
+                            {field.type === 'textarea' ? (
+                              <textarea
+                                rows={3}
+                                id={`intake-custom-${field.id}`}
+                                value={val}
+                                onChange={(e) => setCustomValues({ ...customValues, [field.id]: e.target.value })}
+                                placeholder={field.placeholder || undefined}
+                                className={`${inputClass} leading-relaxed`}
+                              />
+                            ) : field.type === 'select' ? (
+                              <select
+                                id={`intake-custom-${field.id}`}
+                                value={val}
+                                onChange={(e) => setCustomValues({ ...customValues, [field.id]: e.target.value })}
+                                className={inputClass}
+                              >
+                                <option value="">{field.placeholder || 'Select an option'}</option>
+                                {parseOptions(field.options).map((opt) => (
+                                  <option key={opt} value={opt}>
+                                    {opt}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                type={field.type === 'email' ? 'email' : field.type === 'tel' ? 'tel' : 'text'}
+                                inputMode={field.type === 'number' ? 'numeric' : field.type === 'tel' ? 'tel' : undefined}
+                                pattern={
+                                  field.type === 'number'
+                                    ? '[0-9]*'
+                                    : field.type === 'tel'
+                                      ? '\\+?[0-9() .-]*'
+                                      : undefined
+                                }
+                                id={`intake-custom-${field.id}`}
+                                value={val}
+                                onChange={(e) => {
+                                  const next = field.type === 'number'
+                                    ? e.target.value.replace(/\D/g, '')
+                                    : field.type === 'tel'
+                                      ? `${e.target.value.trimStart().startsWith('+') ? '+' : ''}${e.target.value.replace(/[^\d().\s-]/g, '')}`
+                                      : e.target.value;
+                                  setCustomValues({ ...customValues, [field.id]: next });
+                                  // Clear stale warning while typing; re-check on blur.
+                                  if (emailDupWarning) setEmailDupWarning(null);
+                                }}
+                                onBlur={(e) => {
+                                  if (field.type === 'email' || /email/.test(field.label.toLowerCase())) {
+                                    checkEmailDuplicate(e.target.value);
+                                  }
+                                }}
+                                placeholder={field.placeholder || undefined}
+                                className={inputClass}
+                              />
+                            )}
+                            {errors[field.id] && (
+                              <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400 font-medium">{errors[field.id]}</p>
+                            )}
+                            {/* Non-blocking duplicate-email warning (red, but form stays usable) */}
+                            {emailField &&
+                              field.id === emailField.id &&
+                              !errors[field.id] &&
+                              emailDupWarning && (
+                                <p
+                                  id="intake-email-dup-warning"
+                                  className="mt-1 text-[11px] text-rose-600 dark:text-rose-400 font-semibold"
+                                >
+                                  {checkingEmail ? 'Checking email...' : emailDupWarning}
+                                </p>
+                              )}
+                          </div>
+                        );
+                      })}
                     </div>
+                  )}
 
-                    {/* Job Title / Role */}
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="intake-role-input">
-                        Job Title / Designation
-                      </label>
-                      <div className="relative">
-                        <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
-                          <Briefcase className="h-4 w-4" />
-                        </div>
-                        <input
-                          type="text"
-                          id="intake-role-input"
-                          value={formData.role_title}
-                          onChange={(e) => setFormData({ ...formData, role_title: e.target.value })}
-                          placeholder="e.g. VP of Operations / CTO"
-                          className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:outline-hidden focus:ring-2 focus:ring-indigo-100"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {/* Business Email */}
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="intake-email-input">
-                        Business Email <span className="text-rose-500">*</span>
-                      </label>
-                      <div className="relative">
-                        <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
-                          <Mail className="h-4 w-4" />
-                        </div>
-                        <input
-                          type="email"
-                          id="intake-email-input"
-                          value={formData.email}
-                          onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                          placeholder="jane@company.com"
-                          className={`w-full rounded-lg border bg-white py-2 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:ring-2 ${
-                            errors.email
-                              ? 'border-rose-400 focus:ring-rose-200'
-                              : 'border-slate-300 focus:border-indigo-600 focus:ring-indigo-100'
-                          }`}
-                        />
-                      </div>
-                      {errors.email && (
-                        <p className="mt-1 text-[11px] text-rose-600 font-medium">{errors.email}</p>
-                      )}
-                    </div>
-
-                    {/* Phone Number */}
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="intake-phone-input">
-                        Contact Phone Number <span className="text-rose-500">*</span>
-                      </label>
-                      <div className="relative">
-                        <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
-                          <Phone className="h-4 w-4" />
-                        </div>
-                        <input
-                          type="tel"
-                          id="intake-phone-input"
-                          value={formData.phone}
-                          onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                          placeholder="(555) 123-4567"
-                          className={`w-full rounded-lg border bg-white py-2 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:ring-2 ${
-                            errors.phone
-                              ? 'border-rose-400 focus:ring-rose-200'
-                              : 'border-slate-300 focus:border-indigo-600 focus:ring-indigo-100'
-                          }`}
-                        />
-                      </div>
-                      {errors.phone && (
-                        <p className="mt-1 text-[11px] text-rose-600 font-medium">{errors.phone}</p>
-                      )}
-                    </div>
-                  </div>
+                  {customFields.length === 0 && (
+                    <p className="text-xs text-slate-400 dark:text-slate-500">
+                      No fields configured for this form yet.
+                    </p>
+                  )}
                 </div>
 
-                {/* SECTION 2: COMPANY INFORMATION */}
-                <div className="space-y-4 pt-4 border-t border-slate-100">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                    2. Organization Information
-                  </h3>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {/* Company Name */}
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="intake-company-input">
-                        Company Name <span className="text-rose-500">*</span>
-                      </label>
-                      <div className="relative">
-                        <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
-                          <Building className="h-4 w-4" />
-                        </div>
-                        <input
-                          type="text"
-                          id="intake-company-input"
-                          value={formData.company}
-                          onChange={(e) => setFormData({ ...formData, company: e.target.value })}
-                          placeholder="e.g. Acme Corp"
-                          className={`w-full rounded-lg border bg-white py-2 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-hidden focus:ring-2 ${
-                            errors.company
-                              ? 'border-rose-400 focus:ring-rose-200'
-                              : 'border-slate-300 focus:border-indigo-600 focus:ring-indigo-100'
-                          }`}
-                        />
-                      </div>
-                      {errors.company && (
-                        <p className="mt-1 text-[11px] text-rose-600 font-medium">{errors.company}</p>
-                      )}
-                    </div>
-
-                    {/* Company Website */}
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="intake-website-input">
-                        Company Website
-                      </label>
-                      <div className="relative">
-                        <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
-                          <Globe className="h-4 w-4" />
-                        </div>
-                        <input
-                          type="text"
-                          id="intake-website-input"
-                          value={formData.company_website}
-                          onChange={(e) => setFormData({ ...formData, company_website: e.target.value })}
-                          placeholder="https://example.com"
-                          className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:outline-hidden focus:ring-2 focus:ring-indigo-100"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {/* Company Size */}
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="intake-size-select">
-                        Company Size
-                      </label>
-                      <div className="relative">
-                        <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
-                          <Users className="h-4 w-4" />
-                        </div>
-                        <select
-                          id="intake-size-select"
-                          value={formData.company_size}
-                          onChange={(e) => setFormData({ ...formData, company_size: e.target.value })}
-                          className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-xs text-slate-900 focus:border-indigo-600 focus:outline-hidden focus:ring-2 focus:ring-indigo-100"
-                        >
-                          <option value="1-10">1 - 10 employees (Early Stage)</option>
-                          <option value="11-50">11 - 50 employees (Growth)</option>
-                          <option value="51-200">51 - 200 employees (Mid-Market)</option>
-                          <option value="201-1000">201 - 1,000 employees (Enterprise)</option>
-                          <option value="1000+">1,000+ employees (Global Enterprise)</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    {/* Industry */}
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="intake-industry-select">
-                        Industry Sector
-                      </label>
-                      <select
-                        id="intake-industry-select"
-                        value={formData.industry}
-                        onChange={(e) => setFormData({ ...formData, industry: e.target.value })}
-                        className="w-full rounded-lg border border-slate-300 bg-white py-2 px-3 text-xs text-slate-900 focus:border-indigo-600 focus:outline-hidden focus:ring-2 focus:ring-indigo-100"
-                      >
-                        <option value="B2B SaaS & Enterprise Technology">B2B SaaS & Enterprise Technology</option>
-                        <option value="Financial Services & Fintech">Financial Services & Fintech</option>
-                        <option value="Healthcare & BioTech">Healthcare & BioTech</option>
-                        <option value="Manufacturing & Supply Chain">Manufacturing & Supply Chain</option>
-                        <option value="Renewable Energy & Cleantech">Renewable Energy & Cleantech</option>
-                        <option value="Professional Services & Consulting">Professional Services & Consulting</option>
-                        <option value="Other">Other Industry</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-
-                {/* SECTION 3: PROJECT & COMMERCIAL REQUIREMENTS */}
-                <div className="space-y-4 pt-4 border-t border-slate-100">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                    3. Commercial Requirements & Territory
-                  </h3>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {/* Geographic Region */}
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="intake-region-select">
-                        Primary Region / Headquarters <span className="text-rose-500">*</span>
-                      </label>
-                      <div className="relative">
-                        <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
-                          <MapPin className="h-4 w-4" />
-                        </div>
-                        <select
-                          id="intake-region-select"
-                          value={formData.region}
-                          onChange={(e) => setFormData({ ...formData, region: e.target.value as LeadRegion })}
-                          className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-xs text-slate-900 focus:border-indigo-600 focus:outline-hidden focus:ring-2 focus:ring-indigo-100"
-                        >
-                          <option value="West">West Region (Assigned Rep: Sarah)</option>
-                          <option value="East">East Region (Assigned Rep: Employee 2)</option>
-                          <option value="North">North Region (Assigned Rep: Employee 3)</option>
-                          <option value="South">South Region (Assigned Rep: Employee 3)</option>
-                          <option value="Other">Other / International</option>
-                        </select>
-                      </div>
-                      {errors.region && (
-                        <p className="mt-1 text-[11px] text-rose-600 font-medium">{errors.region}</p>
-                      )}
-                    </div>
-
-                    {/* Estimated Annual Budget Tier */}
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="intake-budget-select">
-                        Estimated Annual Scope / Budget
-                      </label>
-                      <select
-                        id="intake-budget-select"
-                        value={formData.estimated_value}
-                        onChange={(e) => {
-                          const val = parseInt(e.target.value, 10);
-                          setFormData({
-                            ...formData,
-                            estimated_value: val,
-                            priority: val >= 50000 ? 'High' : val >= 25000 ? 'Medium' : 'Low',
-                          });
-                        }}
-                        className="w-full rounded-lg border border-slate-300 bg-white py-2 px-3 text-xs text-slate-900 focus:border-indigo-600 focus:outline-hidden focus:ring-2 focus:ring-indigo-100"
-                      >
-                        <option value={10000}>Starter Scope ($10,000 / year)</option>
-                        <option value={25000}>Professional Tier ($25,000 / year)</option>
-                        <option value={50000}>Enterprise Expansion ($50,000 / year)</option>
-                        <option value={100000}>Global Strategic Architecture ($100,000+ / year)</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {/* Urgency / Timeline */}
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="intake-urgency-select">
-                        Implementation Timeline
-                      </label>
-                      <select
-                        id="intake-urgency-select"
-                        value={formData.priority}
-                        onChange={(e) =>
-                          setFormData({ ...formData, priority: e.target.value as 'High' | 'Medium' | 'Low' })
-                        }
-                        className="w-full rounded-lg border border-slate-300 bg-white py-2 px-3 text-xs text-slate-900 focus:border-indigo-600 focus:outline-hidden focus:ring-2 focus:ring-indigo-100"
-                      >
-                        <option value="High">Immediate Need (Within 30 Days)</option>
-                        <option value="Medium">Standard Rollout (Next Quarter)</option>
-                        <option value="Low">Discovery & Preliminary Planning</option>
-                      </select>
-                    </div>
-
-                    {/* Preferred Contact Channel */}
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="intake-channel-select">
-                        Preferred Contact Method
-                      </label>
-                      <select
-                        id="intake-channel-select"
-                        value={formData.preferred_channel}
-                        onChange={(e) => setFormData({ ...formData, preferred_channel: e.target.value })}
-                        className="w-full rounded-lg border border-slate-300 bg-white py-2 px-3 text-xs text-slate-900 focus:border-indigo-600 focus:outline-hidden focus:ring-2 focus:ring-indigo-100"
-                      >
-                        <option value="Email">Email Communication</option>
-                        <option value="Phone Call">Direct Phone Call</option>
-                        <option value="Video Meeting">Video Conference Meeting</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-
-                {/* SECTION 4: PROJECT REQUIREMENTS & DETAILS */}
-                <div className="space-y-4 pt-4 border-t border-slate-100">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                    4. Project Scope & Detailed Requirements
+                {/* SECTION 2: WEBSITE TYPE REQUIREMENTS */}
+                <div className="space-y-4 pt-4 border-t border-slate-100 dark:border-slate-800/60">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    2. Website Type Requirements
                   </h3>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="intake-message-textarea">
-                      Project Requirements / Client Notes
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-2">
+                      What type of website / solution do you need? (select all that apply)
+                    </label>
+                    {websiteItems.length > 0 ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {websiteItems.map((item) => {
+                          const itemId = String(item.id);
+                          const checked = selectedTypes.includes(itemId);
+                          return (
+                            <button
+                              type="button"
+                              key={item.id}
+                              onClick={() =>
+                                setSelectedTypes((prev) =>
+                                  checked ? prev.filter((t) => t !== itemId) : [...prev, itemId]
+                                )
+                              }
+                              id={`intake-project-type-${item.id}`}
+                              className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs font-medium transition-colors ${
+                                checked
+                                  ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700'
+                                  : 'border-slate-200 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50'
+                              }`}
+                            >
+                              <span
+                                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                                  checked ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-300 bg-white'
+                                }`}
+                              >
+                                {checked && <Check className="h-3 w-3" />}
+                              </span>
+                              {item.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-400 dark:text-slate-500">
+                        No website types configured. Please describe your project below.
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1" htmlFor="intake-message-textarea">
+                      Additional Notes (optional)
                     </label>
                     <textarea
-                      rows={4}
+                      rows={3}
                       id="intake-message-textarea"
                       value={formData.message}
                       onChange={(e) => setFormData({ ...formData, message: e.target.value })}
-                      placeholder="Please outline your key requirements, current tooling, team size, or expected milestones..."
-                      className="w-full rounded-lg border border-slate-300 bg-white p-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:outline-hidden focus:ring-2 focus:ring-indigo-100 leading-relaxed"
+                      placeholder="Anything else we should know about your project..."
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 p-3 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-indigo-600 focus:outline-hidden focus:ring-2 focus:ring-indigo-100 leading-relaxed"
                     />
                   </div>
                 </div>
 
                 {/* Submit Action */}
-                <div className="pt-3 border-t border-slate-100">
+                <div className="pt-3 border-t border-slate-100 dark:border-slate-800/60">
                   <button
                     type="submit"
                     disabled={isSubmitting}
@@ -687,7 +743,7 @@ export const PublicIntakeForm: React.FC<PublicIntakeFormProps> = ({
                       </>
                     )}
                   </button>
-                  <p className="mt-2 text-center text-[11px] text-slate-400">
+                  <p className="mt-2 text-center text-[11px] text-slate-400 dark:text-slate-500">
                     Protected by LeadTrack Enterprise Rule Engine. Data encrypted in transit.
                   </p>
                 </div>
@@ -698,7 +754,7 @@ export const PublicIntakeForm: React.FC<PublicIntakeFormProps> = ({
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-slate-200 bg-white py-4 text-center text-xs text-slate-400">
+      <footer className="border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 py-4 text-center text-xs text-slate-400 dark:text-slate-500">
         LeadTrack Inbound Routing System &copy; 2026. Automated Assignment Rule Engine Active.
       </footer>
     </div>

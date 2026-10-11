@@ -1,3 +1,5 @@
+import { queryAll, queryOne } from './db.js';
+
 export interface Rule {
   id: number;
   field_name: string;
@@ -15,6 +17,28 @@ export interface LeadCandidate {
   company?: string | null;
   message?: string | null;
   region: string;
+}
+
+/**
+ * Picks the next employee for a lead, cycling through them so consecutive
+ * leads are spread one per employee instead of piling onto the same person.
+ *
+ * Region-based routing was removed: leads are no longer grouped into
+ * West/East/North/South buckets, so every incoming client simply goes to the
+ * next employee in turn (the admin is always added separately as co-owner).
+ *
+ * The cursor is derived from the current lead count, so it is stateless and
+ * needs no extra table.
+ */
+export function pickNextAssigneeEmployee(): number | null {
+  const employees = queryAll<{ id: number }>(
+    "SELECT id FROM users WHERE role = 'employee' ORDER BY id ASC"
+  );
+  if (!employees || employees.length === 0) return null;
+
+  const placed = queryOne<{ c: number }>('SELECT COUNT(*) as c FROM leads');
+  const idx = Number(placed?.c || 0) % employees.length;
+  return employees[idx].id;
 }
 
 /**

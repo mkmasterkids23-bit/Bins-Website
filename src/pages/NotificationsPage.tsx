@@ -61,10 +61,10 @@ export const NotificationsPage: React.FC<NotificationsPageProps> = ({ onNavigate
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 dark:border-slate-700 pb-4">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900">Notifications</h1>
-          <p className="mt-0.5 text-xs text-slate-500">
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">Notifications</h1>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
             Real-time territory lead assignments and re-routing alerts.
           </p>
         </div>
@@ -73,7 +73,7 @@ export const NotificationsPage: React.FC<NotificationsPageProps> = ({ onNavigate
           <button
             onClick={handleMarkAllRead}
             id="notif-mark-all-read-btn"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-indigo-600 shadow-2xs hover:bg-indigo-50 transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-indigo-600 dark:text-indigo-400 shadow-2xs hover:bg-indigo-50 dark:hover:bg-indigo-500/10 transition-colors"
           >
             <CheckCheck className="h-4 w-4" />
             <span>Mark all as read</span>
@@ -82,7 +82,7 @@ export const NotificationsPage: React.FC<NotificationsPageProps> = ({ onNavigate
       </div>
 
       {/* Notifications List */}
-      <div className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xs overflow-hidden">
         {loading ? (
           <div className="flex h-48 items-center justify-center">
             <div className="h-6 w-6 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent" />
@@ -90,18 +90,18 @@ export const NotificationsPage: React.FC<NotificationsPageProps> = ({ onNavigate
         ) : notifications.length === 0 ? (
           <div className="py-16 text-center">
             <Inbox className="mx-auto h-8 w-8 text-slate-300" />
-            <h3 className="mt-2 text-sm font-semibold text-slate-800">No notifications</h3>
-            <p className="text-xs text-slate-500">
+            <h3 className="mt-2 text-sm font-semibold text-slate-800 dark:text-slate-100">No notifications</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               You will be alerted here whenever a new lead is assigned to your territory.
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {notifications.map((notif) => (
               <div
                 key={notif.id}
                 onClick={() => handleNotificationClick(notif)}
-                className={`flex items-center justify-between p-4 cursor-pointer hover:bg-slate-50 transition-colors ${
+                className={`flex items-center justify-between p-4 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors ${
                   !notif.is_read ? 'bg-indigo-50/40' : ''
                 }`}
               >
@@ -124,7 +124,7 @@ export const NotificationsPage: React.FC<NotificationsPageProps> = ({ onNavigate
                     >
                       {notif.message}
                     </p>
-                    <p className="mt-1 flex items-center gap-1 text-[11px] text-slate-400">
+                    <p className="mt-1 flex items-center gap-1 text-[11px] text-slate-400 dark:text-slate-500">
                       <Clock className="h-3 w-3" />
                       {new Date(notif.created_at).toLocaleString([], {
                         month: 'short',
@@ -141,7 +141,7 @@ export const NotificationsPage: React.FC<NotificationsPageProps> = ({ onNavigate
                   {!notif.is_read && (
                     <span className="h-2 w-2 rounded-full bg-indigo-600 shrink-0" />
                   )}
-                  <ArrowRight className="h-4 w-4 text-slate-400" />
+                  <ArrowRight className="h-4 w-4 text-slate-400 dark:text-slate-500" />
                 </div>
               </div>
             ))}

@@ -25,7 +25,9 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { StandupBriefing, SpeedLogPayload, LeadStatus, User as UserType, Lead } from '../types';
+import { StandupBriefing, SpeedLogPayload, LeadStatus, Lead } from '../types';
+import { useStaffDirectory } from '../hooks/useStaffDirectory';
+import { scopeMatches, subscribeDataChanged } from '../utils/liveSync';
 
 interface CompanyStandupPageProps {
   onNavigate: (view: string, leadId?: number) => void;
@@ -34,11 +36,11 @@ interface CompanyStandupPageProps {
 export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNavigate }) => {
   const { user, authFetch } = useAuth();
   const isAdmin = user?.role === 'admin';
+  const { staff: employees } = useStaffDirectory();
 
   const [briefing, setBriefing] = useState<StandupBriefing | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [employees, setEmployees] = useState<UserType[]>([]);
 
   // Speed-Log Modal State
   const [speedLogTarget, setSpeedLogTarget] = useState<{ id: number; name: string; company?: string; status: string } | null>(null);
@@ -61,18 +63,11 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
   const fetchBriefing = async () => {
     try {
       setRefreshing(true);
-      const [briefingRes, usersRes] = await Promise.all([
-        authFetch('/api/standup/briefing'),
-        isAdmin ? authFetch('/api/users') : Promise.resolve(null),
-      ]);
+      const briefingRes = await authFetch('/api/standup/briefing');
 
       if (briefingRes.ok) {
         const data = await briefingRes.json();
         setBriefing(data.briefing);
-      }
-      if (usersRes && usersRes.ok) {
-        const data = await usersRes.json();
-        setEmployees(data.users || []);
       }
     } catch (err) {
       console.error('Failed to load standup briefing:', err);
@@ -86,6 +81,14 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
   useEffect(() => {
     fetchBriefing();
   }, []);
+
+  useEffect(
+    () =>
+      subscribeDataChanged((scope) => {
+        if (scopeMatches(scope, ['leads', 'staff'])) fetchBriefing();
+      }),
+    [authFetch]
+  );
 
   const openSpeedLog = (item: { id: number; name: string; company?: string; status: string }, defaultOutcome: SpeedLogPayload['outcome'] = 'connected') => {
     setSpeedLogTarget(item);
@@ -159,8 +162,8 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
     return (
       <div className="flex h-96 items-center justify-center">
         <div className="flex flex-col items-center gap-3">
-          <Loader2 className="h-8 w-8 animate-spin text-indigo-600" />
-          <p className="text-sm font-medium text-slate-500">Synthesizing today's team standup briefing...</p>
+          <Loader2 className="h-8 w-8 animate-spin text-indigo-600 dark:text-indigo-400" />
+          <p className="text-sm font-medium text-slate-500 dark:text-slate-400">Synthesizing today's team standup briefing...</p>
         </div>
       </div>
     );
@@ -213,19 +216,19 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
       {/* Team Velocity Bar */}
       {v && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-xs">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">Won Revenue / Target</span>
-              <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600">
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Won Revenue / Target</span>
+              <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 dark:text-emerald-400">
                 <TrendingUp className="h-3.5 w-3.5" />
                 {v.target_pct}%
               </span>
             </div>
             <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-slate-900">${v.closed_this_month.toLocaleString()}</span>
-              <span className="text-xs text-slate-400">/ ${v.month_target.toLocaleString()}</span>
+              <span className="text-2xl font-bold text-slate-900 dark:text-white">${v.closed_this_month.toLocaleString()}</span>
+              <span className="text-xs text-slate-400 dark:text-slate-500">/ ${v.month_target.toLocaleString()}</span>
             </div>
-            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100">
+            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
               <div
                 className="h-full rounded-full bg-emerald-500 transition-all duration-500"
                 style={{ width: `${Math.min(100, v.target_pct)}%` }}
@@ -233,42 +236,42 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-xs">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">Average Inbound Response</span>
-              <span className="inline-flex items-center rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Average Inbound Response</span>
+              <span className="inline-flex items-center rounded-full bg-indigo-50 dark:bg-indigo-500/10 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
                 Target &lt; 2h
               </span>
             </div>
             <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-indigo-600">{v.avg_response_hours} hrs</span>
-              <span className="text-xs font-medium text-emerald-600">Within SLA</span>
+              <span className="text-2xl font-bold text-indigo-600 dark:text-indigo-400">{v.avg_response_hours} hrs</span>
+              <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">Within SLA</span>
             </div>
-            <p className="mt-3 text-[11px] text-slate-500">First touchpoint logged across inbound accounts</p>
+            <p className="mt-3 text-[11px] text-slate-500 dark:text-slate-400">First touchpoint logged across inbound accounts</p>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-xs">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">Tasks Completed Today</span>
-              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Tasks Completed Today</span>
+              <CheckCircle2 className="h-4 w-4 text-emerald-500 dark:text-emerald-400" />
             </div>
             <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-slate-900">{v.tasks_completed_today}</span>
-              <span className="text-xs text-slate-400">/ {v.open_follow_ups} open remaining</span>
+              <span className="text-2xl font-bold text-slate-900 dark:text-white">{v.tasks_completed_today}</span>
+              <span className="text-xs text-slate-400 dark:text-slate-500">/ {v.open_follow_ups} open remaining</span>
             </div>
-            <p className="mt-3 text-[11px] text-slate-500">Daily follow-up execution velocity</p>
+            <p className="mt-3 text-[11px] text-slate-500 dark:text-slate-400">Daily follow-up execution velocity</p>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 shadow-xs">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">Active Proposals Pipeline</span>
-              <Award className="h-4 w-4 text-amber-500" />
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Active Proposals Pipeline</span>
+              <Award className="h-4 w-4 text-amber-500 dark:text-amber-400" />
             </div>
             <div className="mt-2 flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-slate-900">${v.active_proposals_val.toLocaleString()}</span>
-              <span className="text-xs text-slate-400">({v.active_proposals_count} quotes)</span>
+              <span className="text-2xl font-bold text-slate-900 dark:text-white">${v.active_proposals_val.toLocaleString()}</span>
+              <span className="text-xs text-slate-400 dark:text-slate-500">({v.active_proposals_count} quotes)</span>
             </div>
-            <p className="mt-3 text-[11px] text-slate-500">Drafted or sent commercial agreements</p>
+            <p className="mt-3 text-[11px] text-slate-500 dark:text-slate-400">Drafted or sent commercial agreements</p>
           </div>
         </div>
       )}
@@ -284,45 +287,45 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
                   <Flame className="h-4 w-4" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900">Inbound Lead SLA Alert</h2>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">Inbound Lead SLA Alert</h2>
                   <p className="text-[11px] text-amber-900/70">Uncontacted inbound prospects requiring immediate first touch</p>
                 </div>
               </div>
-              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800">
+              <span className="rounded-full bg-amber-100 dark:bg-amber-500/15 px-2.5 py-0.5 text-xs font-bold text-amber-800 dark:text-amber-200">
                 {briefing?.sla_breached_leads.length || 0} Alert{briefing?.sla_breached_leads.length === 1 ? '' : 's'}
               </span>
             </div>
 
             <div className="mt-4 space-y-3">
               {briefing?.sla_breached_leads.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-amber-200 bg-white/60 p-6 text-center">
-                  <CheckCircle2 className="mx-auto h-6 w-6 text-emerald-500" />
-                  <p className="mt-2 text-xs font-semibold text-slate-800">All Inbound Leads Contacted</p>
-                  <p className="text-[11px] text-slate-500">Your team has reached out to all incoming website inquiries within SLA!</p>
+                <div className="rounded-xl border border-dashed border-amber-200 dark:border-amber-500/30 bg-white/60 p-6 text-center">
+                  <CheckCircle2 className="mx-auto h-6 w-6 text-emerald-500 dark:text-emerald-400" />
+                  <p className="mt-2 text-xs font-semibold text-slate-800 dark:text-slate-100">All Inbound Leads Contacted</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Your team has reached out to all incoming website inquiries within SLA!</p>
                 </div>
               ) : (
                 briefing?.sla_breached_leads.map((lead) => (
                   <div
                     key={lead.id}
-                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-200/80 bg-white p-3.5 shadow-2xs hover:border-amber-400 transition-all"
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-200/80 bg-white dark:bg-slate-900 p-3.5 shadow-2xs hover:border-amber-400 transition-all"
                   >
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-slate-900 hover:text-indigo-600 cursor-pointer" onClick={() => onNavigate('lead-detail', lead.id)}>
+                        <span className="text-xs font-bold text-slate-900 dark:text-white hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer" onClick={() => onNavigate('lead-detail', lead.id)}>
                           {lead.name}
                         </span>
-                        <span className="text-xs text-slate-400">•</span>
-                        <span className="text-xs font-medium text-slate-700">{lead.company || 'Enterprise'}</span>
-                        <span className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 border border-amber-200">
+                        <span className="text-xs text-slate-400 dark:text-slate-500">•</span>
+                        <span className="text-xs font-medium text-slate-700 dark:text-slate-200">{lead.company || 'Enterprise'}</span>
+                        <span className="rounded-md bg-amber-50 dark:bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
                           {lead.hours_since_inbound}h waiting
                         </span>
                       </div>
-                      <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                      <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                         <span>Rep: {lead.assigned_to_name || 'Unassigned'}</span>
                         <span>•</span>
                         <span>Region: {lead.region}</span>
                         <span>•</span>
-                        <span className="font-medium text-slate-700">${(lead.estimated_value || 0).toLocaleString()}</span>
+                        <span className="font-medium text-slate-700 dark:text-slate-200">${(lead.estimated_value || 0).toLocaleString()}</span>
                       </div>
                     </div>
 
@@ -336,7 +339,7 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
                       </button>
                       <button
                         onClick={() => onNavigate('lead-detail', lead.id)}
-                        className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-100"
                         title="Open Full Deal Record"
                       >
                         <ChevronRight className="h-3.5 w-3.5" />
@@ -352,7 +355,7 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
             <span>Target response SLA: 2 hours from lead ingest</span>
             <button
               onClick={() => onNavigate('leads')}
-              className="font-semibold text-amber-800 hover:underline flex items-center gap-1"
+              className="font-semibold text-amber-800 dark:text-amber-200 hover:underline flex items-center gap-1"
             >
               <span>View All Pipeline</span>
               <ArrowRight className="h-3 w-3" />
@@ -369,42 +372,42 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
                   <Clock className="h-4 w-4" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900">Stalled Opportunities (&gt;7 Days Silent)</h2>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">Stalled Opportunities (&gt;7 Days Silent)</h2>
                   <p className="text-[11px] text-rose-900/70">In-progress accounts with no recorded notes or touchpoints</p>
                 </div>
               </div>
-              <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-bold text-rose-800">
+              <span className="rounded-full bg-rose-100 dark:bg-rose-500/15 px-2.5 py-0.5 text-xs font-bold text-rose-800 dark:text-rose-200">
                 {briefing?.stalled_deals.length || 0} Stalled
               </span>
             </div>
 
             <div className="mt-4 space-y-3">
               {briefing?.stalled_deals.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-rose-200 bg-white/60 p-6 text-center">
-                  <CheckCircle2 className="mx-auto h-6 w-6 text-emerald-500" />
-                  <p className="mt-2 text-xs font-semibold text-slate-800">No Stalled Opportunities</p>
-                  <p className="text-[11px] text-slate-500">All active deals have recent interactions within the last 7 days.</p>
+                <div className="rounded-xl border border-dashed border-rose-200 dark:border-rose-500/30 bg-white/60 p-6 text-center">
+                  <CheckCircle2 className="mx-auto h-6 w-6 text-emerald-500 dark:text-emerald-400" />
+                  <p className="mt-2 text-xs font-semibold text-slate-800 dark:text-slate-100">No Stalled Opportunities</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">All active deals have recent interactions within the last 7 days.</p>
                 </div>
               ) : (
                 briefing?.stalled_deals.map((deal) => (
                   <div
                     key={deal.id}
-                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-rose-200/80 bg-white p-3.5 shadow-2xs hover:border-rose-400 transition-all"
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-rose-200/80 bg-white dark:bg-slate-900 p-3.5 shadow-2xs hover:border-rose-400 transition-all"
                   >
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-slate-900 hover:text-indigo-600 cursor-pointer" onClick={() => onNavigate('lead-detail', deal.id)}>
+                        <span className="text-xs font-bold text-slate-900 dark:text-white hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer" onClick={() => onNavigate('lead-detail', deal.id)}>
                           {deal.company || deal.name}
                         </span>
-                        <span className="rounded-md bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 border border-rose-200">
+                        <span className="rounded-md bg-rose-50 dark:bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-500/30">
                           {deal.days_inactivity} days silent
                         </span>
-                        <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                        <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300">
                           {deal.status}
                         </span>
                       </div>
-                      <div className="flex items-center gap-2 text-[11px] text-slate-500">
-                        <span className="font-semibold text-slate-800">${(deal.estimated_value || 0).toLocaleString()}</span>
+                      <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                        <span className="font-semibold text-slate-800 dark:text-slate-100">${(deal.estimated_value || 0).toLocaleString()}</span>
                         <span>•</span>
                         <span>Rep: {deal.assigned_to_name || 'Unassigned'}</span>
                         <span>•</span>
@@ -422,7 +425,7 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
                       </button>
                       <button
                         onClick={() => onNavigate('lead-detail', deal.id)}
-                        className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-100"
                         title="Open Full Deal Record"
                       >
                         <ChevronRight className="h-3.5 w-3.5" />
@@ -438,7 +441,7 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
             <span>Stagnation alert triggers after 7 days without CRM activity</span>
             <button
               onClick={() => onNavigate('client-database')}
-              className="font-semibold text-rose-800 hover:underline flex items-center gap-1"
+              className="font-semibold text-rose-800 dark:text-rose-200 hover:underline flex items-center gap-1"
             >
               <span>Explore Client Database</span>
               <ArrowRight className="h-3 w-3" />
@@ -455,13 +458,13 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
                   <Calendar className="h-4 w-4" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900">Today's Due Tasks &amp; Client Check-ins</h2>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">Today's Due Tasks &amp; Client Check-ins</h2>
                   <p className="text-[11px] text-indigo-900/70">Milestones and customer action items scheduled for today</p>
                 </div>
               </div>
               <button
                 onClick={() => onNavigate('tasks')}
-                className="rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-bold text-indigo-800 hover:bg-indigo-200 transition-colors"
+                className="rounded-full bg-indigo-100 dark:bg-indigo-500/15 px-2.5 py-0.5 text-xs font-bold text-indigo-800 dark:text-indigo-200 hover:bg-indigo-200 transition-colors"
               >
                 {briefing?.due_tasks.length || 0} Pending
               </button>
@@ -469,29 +472,29 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
 
             <div className="mt-4 space-y-2.5">
               {briefing?.due_tasks.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-indigo-200 bg-white/60 p-6 text-center">
-                  <CheckCircle2 className="mx-auto h-6 w-6 text-emerald-500" />
-                  <p className="mt-2 text-xs font-semibold text-slate-800">All Scheduled Tasks Done</p>
-                  <p className="text-[11px] text-slate-500">No overdue follow-up tasks on your agenda right now.</p>
+                <div className="rounded-xl border border-dashed border-indigo-200 dark:border-indigo-500/30 bg-white/60 p-6 text-center">
+                  <CheckCircle2 className="mx-auto h-6 w-6 text-emerald-500 dark:text-emerald-400" />
+                  <p className="mt-2 text-xs font-semibold text-slate-800 dark:text-slate-100">All Scheduled Tasks Done</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">No overdue follow-up tasks on your agenda right now.</p>
                 </div>
               ) : (
                 briefing?.due_tasks.map((task) => (
                   <div
                     key={task.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white p-3 shadow-2xs hover:border-indigo-300 transition-all"
+                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white dark:bg-slate-900 p-3 shadow-2xs hover:border-indigo-300 dark:hover:border-indigo-500/40 transition-all"
                   >
                     <div className="flex items-start gap-2.5 min-w-0">
                       <button
                         onClick={() => handleCompleteTask(task.id)}
-                        className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border border-slate-300 hover:border-emerald-500 hover:bg-emerald-50 text-emerald-600 transition-colors"
+                        className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border border-slate-300 dark:border-slate-600 hover:border-emerald-500 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 transition-colors"
                         title="Mark Complete"
                       >
                         <Check className="h-3 w-3 opacity-0 hover:opacity-100" />
                       </button>
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold text-slate-900 truncate">{task.title}</p>
-                        <div className="flex items-center gap-2 text-[10px] text-slate-500">
-                          {task.lead_company && <span className="font-medium text-slate-700">{task.lead_company}</span>}
+                        <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{task.title}</p>
+                        <div className="flex items-center gap-2 text-[10px] text-slate-500 dark:text-slate-400">
+                          {task.lead_company && <span className="font-medium text-slate-700 dark:text-slate-200">{task.lead_company}</span>}
                           <span>•</span>
                           <span>Due: {task.due_date}</span>
                           <span>•</span>
@@ -506,7 +509,7 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
                       {task.lead_id && (
                         <button
                           onClick={() => onNavigate('lead-detail', task.lead_id!)}
-                          className="rounded-lg bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-indigo-50 hover:text-indigo-700"
+                          className="rounded-lg bg-slate-50 dark:bg-slate-800/50 px-2 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 hover:text-indigo-700 dark:hover:text-indigo-300"
                         >
                           View Deal
                         </button>
@@ -522,7 +525,7 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
             <span>Keep follow-up completion rates above 90% for top conversion</span>
             <button
               onClick={() => onNavigate('tasks')}
-              className="font-semibold text-indigo-800 hover:underline flex items-center gap-1"
+              className="font-semibold text-indigo-800 dark:text-indigo-200 hover:underline flex items-center gap-1"
             >
               <span>Manage All Tasks</span>
               <ArrowRight className="h-3 w-3" />
@@ -539,11 +542,11 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
                   <DollarSign className="h-4 w-4" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900">High-Value Opportunities Closing</h2>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">High-Value Opportunities Closing</h2>
                   <p className="text-[11px] text-emerald-900/70">Deals over $25k with high probability ready for final proposals</p>
                 </div>
               </div>
-              <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
+              <span className="rounded-full bg-emerald-100 dark:bg-emerald-500/15 px-2.5 py-0.5 text-xs font-bold text-emerald-800 dark:text-emerald-200">
                 {briefing?.high_value_pipeline.length || 0} Opportunities
               </span>
             </div>
@@ -552,22 +555,22 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
               {briefing?.high_value_pipeline.map((deal) => (
                 <div
                   key={deal.id}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-emerald-200/80 bg-white p-3.5 shadow-2xs hover:border-emerald-400 transition-all"
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-emerald-200/80 bg-white dark:bg-slate-900 p-3.5 shadow-2xs hover:border-emerald-400 transition-all"
                 >
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-slate-900 hover:text-indigo-600 cursor-pointer" onClick={() => onNavigate('lead-detail', deal.id)}>
+                      <span className="text-xs font-bold text-slate-900 dark:text-white hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer" onClick={() => onNavigate('lead-detail', deal.id)}>
                         {deal.company || deal.name}
                       </span>
-                      <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 border border-emerald-200">
+                      <span className="rounded-md bg-emerald-50 dark:bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">
                         {deal.probability}% Probable
                       </span>
-                      <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                      <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300">
                         {deal.status}
                       </span>
                     </div>
-                    <div className="flex items-center gap-2 text-[11px] text-slate-500">
-                      <span className="text-xs font-bold text-emerald-700">${(deal.estimated_value || 0).toLocaleString()}</span>
+                    <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                      <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">${(deal.estimated_value || 0).toLocaleString()}</span>
                       <span>•</span>
                       <span>Rep: {deal.assigned_to_name || 'Rep'}</span>
                       {deal.expected_close_date && (
@@ -589,7 +592,7 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
                     </button>
                     <button
                       onClick={() => onNavigate('lead-detail', deal.id)}
-                      className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+                      className="rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-100"
                       title="Open Full Deal Record"
                     >
                       <ChevronRight className="h-3.5 w-3.5" />
@@ -604,7 +607,7 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
             <span>High probability deals account for ${briefing?.high_value_pipeline.reduce((s, d) => s + (d.estimated_value || 0), 0).toLocaleString()}</span>
             <button
               onClick={() => onNavigate('proposals')}
-              className="font-semibold text-emerald-800 hover:underline flex items-center gap-1"
+              className="font-semibold text-emerald-800 dark:text-emerald-200 hover:underline flex items-center gap-1"
             >
               <span>Go to Proposals Hub</span>
               <ArrowRight className="h-3 w-3" />
@@ -616,23 +619,23 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
       {/* Speed-Log Modal */}
       {speedLogTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95">
-            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 p-6 shadow-2xl border border-slate-200 dark:border-slate-700 space-y-4 animate-in fade-in zoom-in-95">
+            <div className="flex items-start justify-between border-b border-slate-100 dark:border-slate-800/60 pb-3">
               <div>
-                <div className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700">
+                <div className="inline-flex items-center gap-1 rounded-full bg-indigo-50 dark:bg-indigo-500/10 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
                   <Zap className="h-3 w-3" />
                   <span>1-Click Speed Touchpoint Logger</span>
                 </div>
-                <h3 className="mt-1 text-base font-bold text-slate-900">
+                <h3 className="mt-1 text-base font-bold text-slate-900 dark:text-white">
                   Log Interaction: {speedLogTarget.name}
                 </h3>
-                <p className="text-xs text-slate-500">
-                  {speedLogTarget.company || 'Client Organization'} • Current Stage: <span className="font-semibold text-slate-700">{speedLogTarget.status}</span>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {speedLogTarget.company || 'Client Organization'} • Current Stage: <span className="font-semibold text-slate-700 dark:text-slate-200">{speedLogTarget.status}</span>
                 </p>
               </div>
               <button
                 onClick={() => setSpeedLogTarget(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                className="rounded-lg p-1 text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-600 dark:hover:text-slate-300"
               >
                 ✕
               </button>
@@ -641,7 +644,7 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
             <form onSubmit={handleSpeedLogSubmit} className="space-y-4">
               {/* Outcome Selection */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">Touchpoint Outcome</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1.5">Touchpoint Outcome</label>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {[
                     { id: 'connected', label: '📞 Connected Call', desc: 'Spoke with buyer' },
@@ -658,11 +661,11 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
                       className={`flex flex-col items-start rounded-xl p-2.5 text-left border transition-all ${
                         speedOutcome === item.id
                           ? 'border-indigo-600 bg-indigo-50/50 text-indigo-900 shadow-xs ring-1 ring-indigo-600'
-                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                          : 'border-slate-200 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50'
                       }`}
                     >
                       <span className="text-xs font-bold">{item.label}</span>
-                      <span className="text-[10px] text-slate-500">{item.desc}</span>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400">{item.desc}</span>
                     </button>
                   ))}
                 </div>
@@ -670,23 +673,23 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
 
               {/* Interaction Notes */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Interaction Notes</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Interaction Notes</label>
                 <textarea
                   rows={3}
                   value={speedNotes}
                   onChange={(e) => setSpeedNotes(e.target.value)}
                   placeholder="Key discussion points, objections, buyer sentiment, or agreed next steps..."
-                  className="w-full rounded-xl border border-slate-200 p-2.5 text-xs text-slate-800 placeholder-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 />
               </div>
 
               {/* Stage Transition */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Advance Pipeline Stage (Optional)</label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Advance Pipeline Stage (Optional)</label>
                 <select
                   value={speedNewStatus}
                   onChange={(e) => setSpeedNewStatus(e.target.value as any)}
-                  className="w-full rounded-xl border border-slate-200 p-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
                 >
                   <option value="">Keep current stage ({speedLogTarget.status})</option>
                   <option value="Contacted">Contacted</option>
@@ -698,15 +701,15 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
               </div>
 
               {/* Next Follow-up Task */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-3 space-y-2">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/30 p-3 space-y-2">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={speedCreateTask}
                     onChange={(e) => setSpeedCreateTask(e.target.checked)}
-                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 h-4 w-4"
+                    className="rounded border-slate-300 dark:border-slate-600 text-indigo-600 dark:text-indigo-400 focus:ring-indigo-500 h-4 w-4"
                   />
-                  <span className="text-xs font-bold text-slate-800">Auto-schedule next follow-up task</span>
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100">Auto-schedule next follow-up task</span>
                 </label>
 
                 {speedCreateTask && (
@@ -717,7 +720,7 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
                         value={speedTaskTitle}
                         onChange={(e) => setSpeedTaskTitle(e.target.value)}
                         placeholder="Task title..."
-                        className="w-full rounded-lg border border-slate-200 bg-white p-1.5 text-xs text-slate-800 focus:outline-none"
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 text-xs text-slate-800 dark:text-slate-100 focus:outline-none"
                       />
                     </div>
                     <div>
@@ -725,7 +728,7 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
                         type="date"
                         value={speedTaskDate}
                         onChange={(e) => setSpeedTaskDate(e.target.value)}
-                        className="w-full rounded-lg border border-slate-200 bg-white p-1.5 text-xs text-slate-800 focus:outline-none"
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 text-xs text-slate-800 dark:text-slate-100 focus:outline-none"
                       />
                     </div>
                   </div>
@@ -736,7 +739,7 @@ export const CompanyStandupPage: React.FC<CompanyStandupPageProps> = ({ onNaviga
                 <button
                   type="button"
                   onClick={() => setSpeedLogTarget(null)}
-                  className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Cancel
                 </button>

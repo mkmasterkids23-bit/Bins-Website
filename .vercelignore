@@ -1,0 +1,10 @@
+.env*
+*.sqlite
+*.sqlite-*
+*.sqlite.*
+crm.backup-*
+crm.pre-*
+server_log.txt
+.git
+.vercel
+node_modules

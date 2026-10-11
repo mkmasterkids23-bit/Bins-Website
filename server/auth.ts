@@ -1,5 +1,11 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
+import { queryOne } from './db.js';
+import {
+  listSupabaseStaff,
+  supabasePersistenceEnabled,
+  syncSupabaseStaffToSqlite,
+} from './supabaseStaffSync.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'crm-super-secret-production-key-2026';
 
@@ -7,7 +13,7 @@ export interface UserPayload {
   id: number;
   email: string;
   name: string;
-  role: 'admin' | 'employee';
+  role: 'admin' | 'employee' | 'client';
 }
 
 declare global {
@@ -31,7 +37,7 @@ export function generateToken(user: UserPayload): string {
   );
 }
 
-export function authenticateToken(req: Request, res: Response, next: NextFunction) {
+export async function authenticateToken(req: Request, res: Response, next: NextFunction) {
   const authHeader = req.headers['authorization'];
   const token = authHeader && authHeader.split(' ')[1];
 
@@ -40,13 +46,53 @@ export function authenticateToken(req: Request, res: Response, next: NextFunctio
     return;
   }
 
+  let decoded: UserPayload;
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as UserPayload;
-    req.user = decoded;
-    next();
+    decoded = jwt.verify(token, JWT_SECRET) as UserPayload;
   } catch (err) {
     res.status(401).json({ error: 'Invalid or expired authentication session' });
+    return;
   }
+
+  try {
+    if (
+      supabasePersistenceEnabled() &&
+      (decoded.role === 'admin' || decoded.role === 'employee')
+    ) {
+      const remoteStaff = await listSupabaseStaff();
+      const currentStaff = remoteStaff.find(
+        (staff) =>
+          staff.email.toLowerCase() === decoded.email.toLowerCase() &&
+          staff.role === decoded.role
+      );
+      if (!currentStaff) {
+        res.status(401).json({ error: 'Account is no longer active' });
+        return;
+      }
+      syncSupabaseStaffToSqlite(remoteStaff);
+    }
+  } catch (error) {
+    console.error('Failed to verify staff account in Supabase:', error);
+    res.status(503).json({ error: 'Unable to verify the current staff account.' });
+    return;
+  }
+
+  const currentUser = queryOne<UserPayload>(
+    supabasePersistenceEnabled() &&
+      (decoded.role === 'admin' || decoded.role === 'employee')
+      ? 'SELECT id, email, name, role FROM users WHERE lower(email) = lower(?) AND role = ?'
+      : 'SELECT id, email, name, role FROM users WHERE id = ?',
+    supabasePersistenceEnabled() &&
+      (decoded.role === 'admin' || decoded.role === 'employee')
+      ? [decoded.email, decoded.role]
+      : [decoded.id]
+  );
+  if (!currentUser) {
+    res.status(401).json({ error: 'Account no longer exists' });
+    return;
+  }
+  req.user = currentUser;
+  next();
 }
 
 export function requireAdmin(req: Request, res: Response, next: NextFunction) {
