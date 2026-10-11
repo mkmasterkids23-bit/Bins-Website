@@ -1,4 +1,4 @@
-import { queryAll, queryOne, runQuery } from './db.js';
+import { queryAll, queryOne, runQuery, systemAuthorId } from './db.js';
 
 export interface AutomationPayload {
   leadId: number;
@@ -31,7 +31,10 @@ export async function runAutomationsForEvent(
       return { executedRules, tasksCreated };
     }
 
-    const assignedUserId = payload.assignedTo || 1; // Default to admin if unassigned
+    // System-authored rows must reference a real user (activity_log.author_id
+    // has a FK to users). Fall back to the first admin instead of hard-coded
+    // id 1, which breaks the FK once that legacy user is deleted.
+    const assignedUserId = payload.assignedTo || systemAuthorId() || 1;
 
     for (const rule of activeRules) {
       if (triggerEvent === 'lead_created') {

@@ -29,6 +29,33 @@ export const NotificationsPage: React.FC<NotificationsPageProps> = ({ onNavigate
 
   useEffect(() => {
     fetchNotifications();
+    // Keep the list fresh without the loading spinner flashing: poll quietly
+    // and refetch instantly on focus/visibility so new client notifications
+    // appear while this page is open.
+    const refresh = async () => {
+      try {
+        const res = await authFetch('/api/notifications');
+        if (res.ok) {
+          const data = await res.json();
+          setNotifications(data.notifications || []);
+        }
+      } catch {
+        // Background refresh failure is non-fatal; keep the last list.
+      }
+    };
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') void refresh();
+    }, 10000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refresh();
+    };
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
 
   const handleMarkAllRead = async () => {

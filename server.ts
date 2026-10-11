@@ -2,7 +2,7 @@ import express, { Request, Response } from 'express';
 import path from 'path';
 import bcrypt from 'bcryptjs';
 import dotenv from 'dotenv';
-import { getDb, queryAll, queryOne, runQuery, saveDb, clearAllBusinessData } from './server/db.js';
+import { getDb, queryAll, queryOne, runQuery, saveDb, clearAllBusinessData, systemAuthorId } from './server/db.js';
 import { evaluateLeadAssignment, pickNextAssigneeEmployee } from './server/ruleEngine.js';
 import { triggerEmailWorkflows, formatTemplate, sendAdminSubmissionNotification, sendComplaintInviteEmail } from './server/emailEngine.js';
 import { authenticateToken, requireAdmin, generateToken } from './server/auth.js';
@@ -642,15 +642,20 @@ export async function createApp() {
           [leadId, assignedUserId, routingNote]
         );
       } else {
-        // Unassigned log
-        runQuery(
-          `INSERT INTO activity_log (lead_id, author_id, note, created_at)
-           VALUES (?, 1, ?, datetime('now'))`,
-          [
-            leadId,
-            `Lead created via Website Form. Region (${matchedRegion}) did not match any active routing rules. Marked as Unassigned.`,
-          ]
-        );
+        // Unassigned log — attribute to the first admin so the author FK holds
+        // even when legacy user id 1 no longer exists.
+        const systemAuthor = systemAuthorId();
+        if (systemAuthor !== null) {
+          runQuery(
+            `INSERT INTO activity_log (lead_id, author_id, note, created_at)
+             VALUES (?, ?, ?, datetime('now'))`,
+            [
+              leadId,
+              systemAuthor,
+              `Lead created via Website Form. Region (${matchedRegion}) did not match any active routing rules. Marked as Unassigned.`,
+            ]
+          );
+        }
       }
 
       // 5. Trigger automated email marketing workflow (lead_created)
@@ -1346,10 +1351,10 @@ export async function createApp() {
     );
 
     const notes = queryAll(
-      `SELECT a.*, COALESCE(a.author_name, u.name) as author_name,
-              COALESCE(a.author_role, u.role) as author_role
+      `SELECT a.*, COALESCE(a.author_name, u.name, 'System') as author_name,
+              COALESCE(a.author_role, u.role, 'system') as author_role
        FROM activity_log a
-       JOIN users u ON a.author_id = u.id
+       LEFT JOIN users u ON a.author_id = u.id
        WHERE a.lead_id = ?
        ORDER BY a.created_at DESC`,
       [leadId]
@@ -1641,8 +1646,8 @@ export async function createApp() {
         if (newStatus === 'Closed Won') {
           try {
             const existingNotes = queryAll(
-              `SELECT a.*, COALESCE(a.author_name, u.name) as author_name
-               FROM activity_log a JOIN users u ON a.author_id = u.id WHERE a.lead_id = ?`,
+              `SELECT a.*, COALESCE(a.author_name, u.name, 'System') as author_name
+               FROM activity_log a LEFT JOIN users u ON a.author_id = u.id WHERE a.lead_id = ?`,
               [leadId]
             );
             const handoff = await generateWonHandoffDossier(
@@ -1709,10 +1714,10 @@ export async function createApp() {
     runQuery(`UPDATE leads SET updated_at = datetime('now') WHERE id = ?`, [leadId]);
 
     const createdNote = queryOne<any>(
-      `SELECT a.*, COALESCE(a.author_name, u.name) as author_name,
-              COALESCE(a.author_role, u.role) as author_role
+      `SELECT a.*, COALESCE(a.author_name, u.name, 'System') as author_name,
+              COALESCE(a.author_role, u.role, 'system') as author_role
        FROM activity_log a
-       JOIN users u ON a.author_id = u.id
+       LEFT JOIN users u ON a.author_id = u.id
        WHERE a.id = ?`,
       [insertRes.lastInsertRowid]
     );
@@ -2160,14 +2165,15 @@ export async function createApp() {
          ORDER BY lead_count DESC`
       );
 
-      // Live recent activity
+      // Live recent activity. LEFT JOIN users so rows whose author was
+      // removed (or authored by the system) still appear in the feed.
       const recentActivity = queryAll(
         `SELECT a.id, a.lead_id, l.name as lead_name, l.company as lead_company,
-                COALESCE(a.author_name, u.name) as author_name,
-                COALESCE(a.author_role, u.role) as author_role, a.note, a.created_at
+                COALESCE(a.author_name, u.name, 'System') as author_name,
+                COALESCE(a.author_role, u.role, 'system') as author_role, a.note, a.created_at
          FROM activity_log a
          JOIN leads l ON a.lead_id = l.id
-         JOIN users u ON a.author_id = u.id
+         LEFT JOIN users u ON a.author_id = u.id
          WHERE l.deleted_at IS NULL
          ORDER BY a.created_at DESC
          LIMIT 6`
@@ -2252,13 +2258,14 @@ export async function createApp() {
         [user.id, user.id]
       );
 
-      // Recent activity on employee's leads
+      // Recent activity on employee's leads — LEFT JOIN so system-authored
+      // rows (form intake, automations) never vanish from the feed.
       const recentActivity = queryAll(
         `SELECT a.id, a.lead_id, l.name as lead_name, l.company as lead_company,
-                COALESCE(a.author_name, u.name) as author_name, a.note, a.created_at
+                COALESCE(a.author_name, u.name, 'System') as author_name, a.note, a.created_at
          FROM activity_log a
          JOIN leads l ON a.lead_id = l.id
-         JOIN users u ON a.author_id = u.id
+         LEFT JOIN users u ON a.author_id = u.id
          WHERE ${myLead('l')}
          ORDER BY a.created_at DESC
          LIMIT 5`,
@@ -2473,12 +2480,12 @@ export async function createApp() {
         const placeholders = leadIds.map(() => '?').join(',');
         activity = queryAll(
           `SELECT a.id, a.lead_id, l.name AS lead_name, l.company AS lead_company,
-                  COALESCE(a.author_name, u.name) AS author_name,
-                  COALESCE(a.author_role, u.role) AS author_role,
+                  COALESCE(a.author_name, u.name, 'System') AS author_name,
+                  COALESCE(a.author_role, u.role, 'system') AS author_role,
                   a.note, a.created_at
            FROM activity_log a
            JOIN leads l ON l.id = a.lead_id
-           JOIN users u ON u.id = a.author_id
+           LEFT JOIN users u ON u.id = a.author_id
            WHERE a.lead_id IN (${placeholders})
            ORDER BY a.created_at ASC LIMIT 500`,
           leadIds
@@ -4099,8 +4106,8 @@ export async function createApp() {
       }
 
       const activities = queryAll(
-        `SELECT a.*, COALESCE(a.author_name, u.name) as author_name
-         FROM activity_log a JOIN users u ON a.author_id = u.id
+        `SELECT a.*, COALESCE(a.author_name, u.name, 'System') as author_name
+         FROM activity_log a LEFT JOIN users u ON a.author_id = u.id
          WHERE a.lead_id = ? ORDER BY a.created_at ASC`,
         [leadId]
       );
@@ -4167,8 +4174,8 @@ export async function createApp() {
       }
 
       const activities = queryAll(
-        `SELECT a.*, COALESCE(a.author_name, u.name) as author_name
-         FROM activity_log a JOIN users u ON a.author_id = u.id
+        `SELECT a.*, COALESCE(a.author_name, u.name, 'System') as author_name
+         FROM activity_log a LEFT JOIN users u ON a.author_id = u.id
          WHERE a.lead_id = ? ORDER BY a.created_at ASC`,
         [leadId]
       );
@@ -4384,6 +4391,20 @@ export async function createApp() {
            VALUES (?, ?, ?, datetime('now'))`,
           [insertRes.lastInsertRowid, user.id, `Lead imported via bulk CSV import by ${user.name}.`]
         );
+
+        // Tell the assigned employee right away so imported clients are not
+        // silently dropped into their queue.
+        if (assignedUserId) {
+          runQuery(
+            `INSERT INTO notifications (user_id, lead_id, message, is_read, created_at)
+             VALUES (?, ?, ?, 0, datetime('now'))`,
+            [
+              assignedUserId,
+              insertRes.lastInsertRowid,
+              `New lead assigned: ${row.name.trim()} from ${row.company?.trim() || 'N/A'}`,
+            ]
+          );
+        }
 
         importedCount++;
       }
@@ -4821,12 +4842,39 @@ export async function createApp() {
 
       const leadId = insertRes.lastInsertRowid;
 
-      // Activity log
-      runQuery(
-        `INSERT INTO activity_log (lead_id, author_id, note, created_at)
-         VALUES (?, 1, ?, datetime('now'))`,
-        [leadId, `Inquiry received directly via Website Integration form.`]
+      // Activity log — attribute to the assigned rep, or the first admin so
+      // the author FK holds (legacy hard-coded id 1 no longer exists).
+      const inquiryAuthor = assignedUserId ?? systemAuthorId();
+      if (inquiryAuthor !== null) {
+        runQuery(
+          `INSERT INTO activity_log (lead_id, author_id, note, created_at)
+           VALUES (?, ?, ?, datetime('now'))`,
+          [leadId, inquiryAuthor, `Inquiry received directly via Website Integration form.`]
+        );
+      }
+
+      // In-app notifications: the assigned employee hears about it at once,
+      // and every admin gets the "new client arrived" bell notification.
+      const inquiryAdminIds = queryAll<{ id: number }>(
+        "SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC"
+      ).map((r) => r.id);
+      const inquiryNotified = new Set<number>();
+      const inquiryNotify = (userId: number | null | undefined, message: string) => {
+        if (!userId || inquiryNotified.has(userId)) return;
+        inquiryNotified.add(userId);
+        runQuery(
+          `INSERT INTO notifications (user_id, lead_id, message, is_read, created_at)
+           VALUES (?, ?, ?, 0, datetime('now'))`,
+          [userId, leadId, message]
+        );
+      };
+      inquiryNotify(
+        assignedUserId,
+        `New lead assigned: ${leadPayload.name} from ${leadPayload.company || 'N/A'}`
       );
+      for (const adminId of inquiryAdminIds) {
+        inquiryNotify(adminId, `New lead: ${leadPayload.name} from ${leadPayload.company || 'N/A'}`);
+      }
 
       // Trigger Email Workflows
       await triggerEmailWorkflows('lead_created', {

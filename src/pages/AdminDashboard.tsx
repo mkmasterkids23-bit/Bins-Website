@@ -77,6 +77,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
     [fetchStats]
   );
 
+  // External form submissions cannot broadcast a data-changed event (they
+  // come from a visitor's browser), so poll quietly and refresh on focus so
+  // the Recent Activity feed shows new clients without a manual reload.
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') void fetchStats();
+    }, 30000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void fetchStats();
+    };
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [fetchStats]);
+
   const employeeBreakdown = stats?.employeeBreakdown ?? [];
   const regionBreakdown = stats?.regionBreakdown ?? [];
   const clientTrend = stats?.clientTrend ?? [];

@@ -62,6 +62,25 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({ onNavigate
     [fetchStats]
   );
 
+  // New clients assigned from outside this tab (public form, sheets sync)
+  // cannot fire a data-changed broadcast — poll and refresh on focus so the
+  // Recent Updates feed stays current.
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') void fetchStats();
+    }, 30000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void fetchStats();
+    };
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [fetchStats]);
+
   const statusCards: Array<{
     status: LeadStatus;
     label: string;

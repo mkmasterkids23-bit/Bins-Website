@@ -19,6 +19,7 @@ import {
 import { useAuth, useTheme } from '../context/AuthContext';
 import { useStaffDirectory } from '../hooks/useStaffDirectory';
 import { Notification } from '../types';
+import { scopeMatches, subscribeDataChanged } from '../utils/liveSync';
 import { GlobalSearchModal } from './GlobalSearchModal';
 
 interface NavbarProps {
@@ -60,11 +61,29 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate }) => {
   };
 
   useEffect(() => {
-    if (user) {
-      fetchNotifications();
-      const interval = setInterval(fetchNotifications, 10000); // Polling every 10s
-      return () => clearInterval(interval);
-    }
+    if (!user) return;
+    fetchNotifications();
+    // Poll every 5s so newly arrived/assigned clients ring the bell almost
+    // immediately, and refresh at once when the tab regains focus (a form
+    // submission often happens while this tab sits in the background).
+    const interval = setInterval(fetchNotifications, 5000);
+    const onFocus = () => fetchNotifications();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') fetchNotifications();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisible);
+    // Same-browser edits (reassign, bulk import, sheets sync) broadcast a
+    // data-changed event — refetch the bell without waiting for the poll.
+    const unsubscribe = subscribeDataChanged((scope) => {
+      if (scopeMatches(scope, ['leads', 'staff', 'all'])) fetchNotifications();
+    });
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisible);
+      unsubscribe();
+    };
   }, [user]);
 
   // Close dropdowns on outside click

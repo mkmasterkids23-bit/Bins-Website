@@ -32,9 +32,67 @@ export async function getDb(): Promise<Database> {
   // Enable foreign keys
   dbInstance.run('PRAGMA foreign_keys = ON;');
   initSchemaAndSeed(dbInstance);
+  repairMissingIntakeActivity(dbInstance);
   saveDb();
 
   return dbInstance;
+}
+
+/**
+ * One-shot repair for leads created while the `author_id = 1` FK bug was
+ * live: website-form/CSV/sheets leads could be inserted while their
+ * "Lead created via Website Form" activity row silently failed, leaving the
+ * dashboard Recent Activity feed blind to those clients. Backfill a single
+ * system-authored activity row for any intake lead that has none. Idempotent
+ * (guarded by NOT EXISTS) and cheap, so it is safe to run on every boot.
+ */
+function repairMissingIntakeActivity(db: Database): void {
+  try {
+    const adminRow = db.exec("SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1");
+    const anyUserRow = adminRow[0]?.values?.length
+      ? adminRow
+      : db.exec('SELECT id FROM users ORDER BY id ASC LIMIT 1');
+    const authorId = Number(anyUserRow?.[0]?.values?.[0]?.[0]);
+    if (!Number.isFinite(authorId) || authorId <= 0) return; // no users yet
+
+    const orphans = db.exec(`
+      SELECT l.id, l.created_at, l.source
+      FROM leads l
+      WHERE l.deleted_at IS NULL
+        AND l.source IN ('Website Form', 'CSV Import')
+        AND NOT EXISTS (SELECT 1 FROM activity_log a WHERE a.lead_id = l.id)
+    `);
+    const rows = orphans[0]?.values ?? [];
+    if (!rows.length) return;
+
+    const insert = db.prepare(
+      `INSERT INTO activity_log (lead_id, author_id, note, created_at)
+       VALUES (?, ?, ?, COALESCE(?, datetime('now')))`
+    );
+    db.run('BEGIN');
+    try {
+      for (const [leadId, createdAt, source] of rows) {
+        insert.run([
+          Number(leadId),
+          authorId,
+          source === 'CSV Import'
+            ? 'Lead imported via bulk CSV import.'
+            : 'Lead created via Website Form.',
+          createdAt as string | null,
+        ]);
+      }
+      db.run('COMMIT');
+    } catch (err) {
+      db.run('ROLLBACK');
+      throw err;
+    } finally {
+      insert.free();
+    }
+    console.log(`[DB] Backfilled ${rows.length} missing intake activity row(s)`);
+  } catch (err) {
+    // Never let a repair stop the server from booting.
+    console.error('[DB] Intake activity repair failed:', err);
+  }
 }
 
 export function saveDb(): void {
@@ -85,6 +143,25 @@ export function runQuery(sql: string, params: any[] = []): { lastInsertRowid: nu
   }
   saveDb();
   return { lastInsertRowid, changes };
+}
+
+/**
+ * A real user id that system-generated activity rows can safely reference.
+ *
+ * `activity_log.author_id` carries a foreign key to `users(id)` and foreign
+ * keys are ON, so hard-coding `author_id = 1` (the old "system" convention)
+ * throws whenever user 1 has been deleted — which silently broke unassigned
+ * website-form submissions and the public inquiry endpoint. System events
+ * (unassigned form leads, sheets sync, automations without an owner) should
+ * fall back to the first admin on duty instead. Returns null only when the
+ * users table is completely empty; callers should skip the insert in that case.
+ */
+export function systemAuthorId(): number | null {
+  return (
+    queryOne<{ id: number }>("SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1")?.id ??
+    queryOne<{ id: number }>('SELECT id FROM users ORDER BY id ASC LIMIT 1')?.id ??
+    null
+  );
 }
 
 function tableExists(db: Database, name: string): boolean {

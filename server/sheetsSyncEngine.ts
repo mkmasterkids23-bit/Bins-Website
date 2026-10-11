@@ -1,4 +1,4 @@
-import { queryAll, queryOne, runQuery, saveDb } from './db.js';
+import { queryAll, queryOne, runQuery, saveDb, systemAuthorId } from './db.js';
 import { evaluateLeadAssignment, pickNextAssigneeEmployee } from './ruleEngine.js';
 import { runAutomationsForEvent } from './automationEngine.js';
 
@@ -176,6 +176,49 @@ export async function syncGoogleSheetsToCRM(rowIds?: number[]): Promise<{
     );
 
     const leadId = insertRes.lastInsertRowid;
+
+    // Surface sheet-synced clients everywhere a form client appears: an
+    // activity row for the Recent Activity feeds, and bell notifications for
+    // the assigned employee plus every admin. The legacy path inserted
+    // neither, so sheet leads were invisible until someone opened the Leads
+    // list. activity_log.author_id has a FK to users, so fall back to the
+    // first admin when no employee picked it up.
+    const syncAuthor = assignedUserId ?? systemAuthorId();
+    if (syncAuthor !== null) {
+      const repName = assignedUserId
+        ? queryOne<{ name: string }>('SELECT name FROM users WHERE id = ?', [assignedUserId])?.name
+        : undefined;
+      runQuery(
+        `INSERT INTO activity_log (lead_id, author_id, note, created_at)
+         VALUES (?, ?, ?, datetime('now'))`,
+        [
+          leadId,
+          syncAuthor,
+          assignedUserId
+            ? `Lead created via Google Sheets sync and automatically assigned to ${repName || 'a representative'}.`
+            : `Lead created via Google Sheets sync. No active routing rule matched. Marked as Unassigned.`,
+        ]
+      );
+    }
+    const syncNotified = new Set<number>();
+    const syncNotify = (userId: number | null | undefined, message: string) => {
+      if (!userId || syncNotified.has(userId)) return;
+      syncNotified.add(userId);
+      runQuery(
+        `INSERT INTO notifications (user_id, lead_id, message, is_read, created_at)
+         VALUES (?, ?, ?, 0, datetime('now'))`,
+        [userId, leadId, message]
+      );
+    };
+    syncNotify(
+      assignedUserId,
+      `New lead assigned: ${leadPayload.name} from ${leadPayload.company || 'N/A'}`
+    );
+    for (const admin of queryAll<{ id: number }>(
+      "SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC"
+    )) {
+      syncNotify(admin.id, `New lead: ${leadPayload.name} from ${leadPayload.company || 'N/A'}`);
+    }
 
     // Mark row as synced
     if (row.id) {
