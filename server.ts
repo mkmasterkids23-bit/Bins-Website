@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs';
 import dotenv from 'dotenv';
 import { getDb, queryAll, queryOne, runQuery, saveDb, clearAllBusinessData } from './server/db.js';
 import { evaluateLeadAssignment, pickNextAssigneeEmployee } from './server/ruleEngine.js';
-import { triggerEmailWorkflows, formatTemplate, sendAdminSubmissionNotification } from './server/emailEngine.js';
+import { triggerEmailWorkflows, formatTemplate, sendAdminSubmissionNotification, sendComplaintInviteEmail } from './server/emailEngine.js';
 import { authenticateToken, requireAdmin, generateToken } from './server/auth.js';
 import type { UserPayload } from './server/auth.js';
 import {
@@ -82,8 +82,10 @@ import {
   deleteSupabaseAssignmentRule,
   insertSupabaseLead,
 } from './server/supabaseStaffSync.js';
+import { registerAnalyticsRoutes } from './server/analytics.js';
 import {
   getComplaintHistory,
+  getComplaintInviteContext,
   getComplaintMessages,
   getComplaintTotals,
   getEmployeeComplaintBook,
@@ -93,6 +95,7 @@ import {
   openComplaint,
   resolveComplaint,
   rotateComplaintLink,
+  sanitizeAttachments,
   sendPublicComplaintMessage,
   sendStaffMessage,
 } from './server/complaints.js';
@@ -106,7 +109,10 @@ export async function createApp() {
   await getDb();
 
   const app = express();
-  app.use(express.json());
+  // Complaint messages can carry up to 4 × 5 MB base64 attachments, which
+  // alone can reach ~27 MB on the wire; the default 100 kb JSON limit rejects
+  // those requests before any route logic runs.
+  app.use(express.json({ limit: '32mb' }));
 
   // Disable caching on all API responses to prevent stale data
   app.use('/api', (req, res, next) => {
@@ -120,6 +126,11 @@ export async function createApp() {
   app.get('/api/health', (req: Request, res: Response) => {
     res.json({ status: 'ok', service: 'LeadTrack CRM' });
   });
+
+  // Admin analytics center: business overview, employee intelligence and
+  // client intelligence — all aggregated live from the same SQLite tables
+  // the rest of this API reads (admin-only, see server/analytics.ts).
+  registerAnalyticsRoutes(app);
 
   // ==========================================
   // LEAD ACCESS CONTROL (single source of truth)
@@ -798,6 +809,77 @@ export async function createApp() {
     }
   });
 
+  // One-click chat invitation email: fetches the client's email from their
+  // CRM lead record, mints a fresh secure client-session link, and sends a
+  // branded "Open Complaint & Support Chat" button email — no copy/paste.
+  // The send is recorded in CRM history twice: as an activity_log note on the
+  // lead and as an email_logs Outbox row (subject/body/status).
+  app.post('/api/complaints/:id/invite-email', authenticateToken, async (req: Request, res: Response) => {
+    try {
+      const context = await getComplaintInviteContext(req.user!, req.params.id);
+      if (!context) {
+        res.status(404).json({ error: 'Complaint not found or you do not have access' });
+        return;
+      }
+      const clientEmail = (context.clientEmail || '').trim();
+      if (!clientEmail.includes('@')) {
+        res.status(400).json({
+          error:
+            'This client has no email address saved in the CRM. Add one on their lead profile, then resend the invite.',
+        });
+        return;
+      }
+
+      // Fresh secure token for THIS client's chat session (rotating revokes
+      // any previously shared link for the same conversation).
+      const token = await rotateComplaintLink(req.user!, req.params.id);
+      if (!token) {
+        res.status(404).json({ error: 'Complaint not found or you do not have access' });
+        return;
+      }
+
+      // Absolute URL so the button works for clients outside this host.
+      // APP_URL (see .env.example) is authoritative; fall back to the request.
+      const base = (process.env.APP_URL || '')
+        .trim()
+        .replace(/\/+$/, '');
+      const origin = base || `${req.protocol}://${req.get('host') || ''}`;
+      const chatUrl = `${origin}/client-complaint/${token}`;
+
+      const result = await sendComplaintInviteEmail({
+        leadId: context.leadId,
+        clientName: context.clientName,
+        clientEmail,
+        company: context.company,
+        staffName: req.user!.name,
+        staffEmail: req.user!.email,
+        chatUrl,
+      });
+
+      // CRM history: who was invited, by whom, and the delivery outcome.
+      runQuery(
+        `INSERT INTO activity_log (lead_id, author_id, note, created_at)
+         VALUES (?, ?, ?, datetime('now'))`,
+        [
+          context.leadId,
+          req.user!.id,
+          `✉️ Complaint chat invitation emailed to ${clientEmail} by ${req.user!.name} — subject: "${result.subject}" (status: ${result.status}).`,
+        ]
+      );
+
+      res.json({
+        success: true,
+        email: clientEmail,
+        status: result.status,
+        subject: result.subject,
+        link: `/client-complaint/${token}`,
+      });
+    } catch (error) {
+      console.error('Failed to send complaint chat invite:', error);
+      res.status(503).json({ error: 'Unable to send the chat invitation email.' });
+    }
+  });
+
   app.get('/api/complaints/:id/messages', authenticateToken, async (req: Request, res: Response) => {
     try {
       const messages = await getComplaintMessages(req.user!, req.params.id);
@@ -815,12 +897,19 @@ export async function createApp() {
 
   app.post('/api/complaints/:id/messages', authenticateToken, async (req: Request, res: Response) => {
     const body = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
-    if (!body || body.length > 10000) {
-      res.status(400).json({ error: 'Message must contain 1 to 10,000 characters.' });
+    const attachments = sanitizeAttachments(req.body?.attachments);
+    if (!attachments) {
+      res.status(400).json({
+        error: 'Attachments are limited to 4 files per message (5 MB each: images, PDF, text, Office or zip).',
+      });
+      return;
+    }
+    if (body.length > 10000 || (!body && attachments.length === 0)) {
+      res.status(400).json({ error: 'Message must contain 1 to 10,000 characters, or at least one attachment.' });
       return;
     }
     try {
-      const sent = await sendStaffMessage(req.user!, req.params.id, body);
+      const sent = await sendStaffMessage(req.user!, req.params.id, body, attachments);
       if (!sent) {
         res.status(404).json({ error: 'Complaint not found or you do not have access' });
         return;
@@ -1005,12 +1094,19 @@ export async function createApp() {
 
   app.post('/api/public/complaints/:token/messages', async (req: Request, res: Response) => {
     const body = typeof req.body?.body === 'string' ? req.body.body.trim() : '';
-    if (!body || body.length > 10000) {
-      res.status(400).json({ error: 'Message must contain 1 to 10,000 characters.' });
+    const attachments = sanitizeAttachments(req.body?.attachments);
+    if (!attachments) {
+      res.status(400).json({
+        error: 'Attachments are limited to 4 files per message (5 MB each: images, PDF, text, Office or zip).',
+      });
+      return;
+    }
+    if (body.length > 10000 || (!body && attachments.length === 0)) {
+      res.status(400).json({ error: 'Message must contain 1 to 10,000 characters, or at least one attachment.' });
       return;
     }
     try {
-      const sent = await sendPublicComplaintMessage(req.params.token, body);
+      const sent = await sendPublicComplaintMessage(req.params.token, body, attachments);
       if (!sent) {
         res.status(404).json({ error: 'This client conversation link is invalid or no longer active.' });
         return;
@@ -1122,6 +1218,76 @@ export async function createApp() {
        ORDER BY l.deleted_at DESC`
     );
     res.json({ leads });
+  });
+
+  // Final Leads: admin-picked leads to actively work on. The main /api/leads
+  // list keeps showing everything; this endpoint returns only the flagged set.
+  app.get('/api/leads/final', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+    if (supabasePersistenceEnabled()) {
+      try {
+        await syncSupabaseLeadAssignmentsToSqlite();
+      } catch (error) {
+        console.error('Failed to refresh final-lead assignments from Supabase:', error);
+        res.status(503).json({ error: 'Unable to load current lead assignments.' });
+        return;
+      }
+    }
+    const leads = queryAll(
+      `SELECT l.*, u.name as assigned_to_name, u.email as assigned_to_email,
+              (SELECT COUNT(*) FROM activity_log WHERE lead_id = l.id) as notes_count,
+              (SELECT COUNT(*) FROM email_logs WHERE lead_id = l.id) as emails_count
+       FROM leads l
+       LEFT JOIN users u ON l.assigned_to = u.id
+       WHERE l.deleted_at IS NULL AND COALESCE(l.is_final, 0) = 1
+       ORDER BY l.updated_at DESC`
+    );
+    res.json({ leads });
+  });
+
+  // Mark (or unmark) a lead as final. Admin only.
+  app.patch('/api/leads/:id/final', authenticateToken, requireAdmin, async (req: Request, res: Response) => {
+    const leadId = Number(req.params.id);
+    if (!Number.isSafeInteger(leadId) || leadId <= 0) {
+      res.status(400).json({ error: 'Invalid lead id' });
+      return;
+    }
+    const isFinal = req.body?.is_final === undefined ? true : Boolean(req.body.is_final);
+    const lead = queryOne<any>('SELECT * FROM leads WHERE id = ? AND deleted_at IS NULL', [leadId]);
+    if (!lead) {
+      res.status(404).json({ error: 'Lead not found' });
+      return;
+    }
+    if (supabasePersistenceEnabled()) {
+      try {
+        const assignee = lead.assigned_to === null
+          ? null
+          : queryOne<{ email: string }>('SELECT email FROM users WHERE id = ?', [lead.assigned_to]);
+        if (lead.assigned_to !== null && !assignee) {
+          res.status(400).json({ error: 'Lead handler is not active staff.' });
+          return;
+        }
+        await mirrorLeadAssignmentToSupabase(leadId, assignee?.email || null, { is_final: isFinal });
+      } catch (error) {
+        console.error('Failed to persist final-lead flag in Supabase:', error);
+        res.status(503).json({ error: 'Unable to save the final-lead flag to the database.' });
+        return;
+      }
+    }
+    runQuery(`UPDATE leads SET is_final = ?, updated_at = datetime('now') WHERE id = ?`, [isFinal ? 1 : 0, leadId]);
+    const user = req.user!;
+    runQuery(
+      `INSERT INTO activity_log (lead_id, author_id, note, created_at)
+       VALUES (?, ?, ?, datetime('now'))`,
+      [leadId, user.id, isFinal ? `Lead marked as Final by ${user.name}.` : `Lead removed from Final Leads by ${user.name}.`]
+    );
+    const updatedLead = queryOne<any>(
+      `SELECT l.*, u.name as assigned_to_name, u.email as assigned_to_email
+       FROM leads l
+       LEFT JOIN users u ON l.assigned_to = u.id
+       WHERE l.id = ?`,
+      [leadId]
+    );
+    res.json({ success: true, lead: updatedLead });
   });
 
   app.get('/api/leads/:id', authenticateToken, async (req: Request, res: Response) => {
