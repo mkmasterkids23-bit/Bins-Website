@@ -5,7 +5,7 @@
 // ever treated as authoritative — server data always wins on load.
 
 export type CrmDataChangedDetail = {
-  scope: 'leads' | 'client-form-config' | 'staff' | 'all';
+  scope: 'leads' | 'tasks' | 'client-form-config' | 'staff' | 'all';
   originTabId?: string;
 };
 

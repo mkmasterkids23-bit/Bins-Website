@@ -167,6 +167,48 @@ export async function createApp() {
     };
   }
 
+  // ---- Task visibility (single source of truth for the tasks API) ----------
+  // An employee's allowed tasks = tasks assigned to them + tasks on leads they
+  // own or co-own (a lead owner must see every follow-up on their deal, even
+  // ones the admin assigned to someone else). Admins see everything. Every
+  // task-reading surface (list, search, standup, reports) must use this clause
+  // so nothing leaks between employees.
+  function taskAccessFilter(user: { id: number; role: string }, taskAlias = 't', leadAlias = 'l') {
+    if (user.role !== 'employee') return { clause: '', params: [] as any[] };
+    return {
+      clause:
+        ` AND (${taskAlias}.assigned_to = ?` +
+        ` OR ${leadAlias}.assigned_to = ?` +
+        ` OR EXISTS (SELECT 1 FROM lead_co_assignments c WHERE c.lead_id = ${leadAlias}.id AND c.user_id = ?))`,
+      params: [user.id, user.id, user.id] as any[],
+    };
+  }
+
+  /**
+   * Mutation-level task access check for PATCH/DELETE. Mirrors the read scope:
+   * admin always; employees only tasks assigned to them or on leads they
+   * own/co-own. Returns false for missing tasks.
+   */
+  function userCanAccessTask(
+    user: { id: number; role: string },
+    task: { assigned_to?: number | null; lead_id?: number | null }
+  ): boolean {
+    if (user.role === 'admin') return true;
+    if (task.assigned_to === user.id) return true;
+    if (task.lead_id) {
+      const lead = queryOne<{ assigned_to: number | null }>(
+        'SELECT assigned_to FROM leads WHERE id = ?',
+        [task.lead_id]
+      );
+      if (lead && lead.assigned_to === user.id) return true;
+      return !!queryOne('SELECT id FROM lead_co_assignments WHERE lead_id = ? AND user_id = ?', [
+        task.lead_id,
+        user.id,
+      ]);
+    }
+    return false;
+  }
+
   /**
    * Every employee-selection dropdown in the app (lead owner, routing rules,
    * website-type routing, meetings, admin navbar switcher) must read from the
@@ -3274,7 +3316,7 @@ export async function createApp() {
   // ==========================================
   app.get('/api/tasks', authenticateToken, (req: Request, res: Response) => {
     const user = req.user!;
-    const { lead_id, status } = req.query;
+    const { lead_id, status, assigned_to, priority, due } = req.query;
 
     let sql = `
       SELECT t.*, l.name as lead_name, l.company as lead_company, u.name as assigned_to_name
@@ -3285,12 +3327,12 @@ export async function createApp() {
     `;
     const params: any[] = [];
 
-    if (user.role === 'employee') {
-      // A co-owner routed to a lead must also see that lead's tasks.
-      sql +=
-        ' AND (t.assigned_to = ? OR l.assigned_to = ? OR EXISTS (SELECT 1 FROM lead_co_assignments c WHERE c.lead_id = l.id AND c.user_id = ?))';
-      params.push(user.id, user.id, user.id);
-    }
+    // Backend-enforced visibility: employees only ever receive their allowed
+    // tasks (assigned to them or on leads they own/co-own). This applies BEFORE
+    // any filter, so filtering can never widen access.
+    const access = taskAccessFilter(user, 't', 'l');
+    sql += access.clause;
+    params.push(...access.params);
 
     if (lead_id) {
       sql += ' AND t.lead_id = ?';
@@ -3302,9 +3344,64 @@ export async function createApp() {
       params.push(status);
     }
 
+    // Admin filters (also honored for employees, but always within the access
+    // scope above so they can never see another employee's tasks).
+    if (assigned_to && assigned_to !== 'all') {
+      if (assigned_to === 'unassigned') {
+        sql += ' AND (t.assigned_to IS NULL OR t.assigned_to = 0)';
+      } else {
+        sql += ' AND t.assigned_to = ?';
+        params.push(Number(assigned_to));
+      }
+    }
+
+    if (priority && priority !== 'all') {
+      sql += ' AND t.priority = ?';
+      params.push(priority);
+    }
+
+    if (due && due !== 'all') {
+      if (due === 'overdue') {
+        sql += " AND t.status = 'pending' AND t.due_date < date('now')";
+      } else if (due === 'today') {
+        sql += " AND t.due_date = date('now')";
+      } else if (due === 'week') {
+        sql += " AND t.due_date BETWEEN date('now') AND date('now', '+7 days')";
+      } else if (/^\d{4}-\d{2}-\d{2}$/.test(String(due))) {
+        sql += ' AND t.due_date = ?';
+        params.push(String(due));
+      }
+    }
+
     sql += ' ORDER BY t.status ASC, t.due_date ASC, t.id DESC';
     const tasks = queryAll(sql, params);
-    res.json({ tasks });
+
+    // Summary counts computed over the SAME access scope but ignoring the
+    // list filters — so the dashboard cards stay stable and never "lose" data
+    // when the user changes filters.
+    const countScope = access.clause;
+    const counts = {
+      pending: Number(
+        queryOne<{ c: number }>(
+          `SELECT COUNT(*) as c FROM tasks t LEFT JOIN leads l ON t.lead_id = l.id WHERE t.status = 'pending'${countScope}`,
+          access.params
+        )?.c || 0
+      ),
+      completed: Number(
+        queryOne<{ c: number }>(
+          `SELECT COUNT(*) as c FROM tasks t LEFT JOIN leads l ON t.lead_id = l.id WHERE t.status = 'completed'${countScope}`,
+          access.params
+        )?.c || 0
+      ),
+      overdue: Number(
+        queryOne<{ c: number }>(
+          `SELECT COUNT(*) as c FROM tasks t LEFT JOIN leads l ON t.lead_id = l.id WHERE t.status = 'pending' AND t.due_date < date('now')${countScope}`,
+          access.params
+        )?.c || 0
+      ),
+    };
+
+    res.json({ tasks, counts });
   });
 
   app.post('/api/tasks', authenticateToken, (req: Request, res: Response) => {
@@ -3316,21 +3413,64 @@ export async function createApp() {
       return;
     }
 
-    const assignedUserId = assigned_to ? Number(assigned_to) : user.id;
+    const parsedLeadId = lead_id ? Number(lead_id) : null;
+
+    // Linking a task to a lead requires access to that lead. Employees cannot
+    // create tasks on (or write activity into) leads they don't own/co-own.
+    let leadRow: { id: number; assigned_to: number | null; contact_id: number | null } | null = null;
+    if (parsedLeadId) {
+      leadRow = queryOne('SELECT id, assigned_to, contact_id FROM leads WHERE id = ? AND deleted_at IS NULL', [parsedLeadId]);
+      if (!leadRow) {
+        res.status(404).json({ error: 'Lead not found' });
+        return;
+      }
+      if (!userCanAccessLead(user, leadRow.id, leadRow.assigned_to)) {
+        res.status(403).json({ error: 'Forbidden: You do not have access to this lead' });
+        return;
+      }
+    }
+
+    // Employees may only create tasks assigned to themselves; admins can assign
+    // to anyone. Guarded in the backend, not just the UI.
+    let assignedUserId: number;
+    if (user.role === 'admin') {
+      assignedUserId = assigned_to ? Number(assigned_to) : user.id;
+    } else {
+      if (assigned_to && Number(assigned_to) !== user.id) {
+        res.status(403).json({ error: 'Employees can only create tasks assigned to themselves' });
+        return;
+      }
+      assignedUserId = user.id;
+    }
+
     const dueDateVal = due_date || new Date(Date.now() + 86400000).toISOString().split('T')[0];
     const taskPriority = ['high', 'medium', 'low'].includes(priority) ? priority : 'medium';
+    const effectiveContactId = contact_id ? Number(contact_id) : (leadRow?.contact_id || null);
+
+    // Duplicate guard: an identical (lead, title, assignee) pending task created
+    // within the last 10 seconds is treated as a double-submit and returns the
+    // existing row instead of inserting a second copy. This makes task creation
+    // idempotent across double-clicks and retried requests.
+    const duplicate = queryOne<any>(
+      `SELECT t.*, l.name as lead_name, u.name as assigned_to_name
+       FROM tasks t
+       LEFT JOIN leads l ON t.lead_id = l.id
+       LEFT JOIN users u ON t.assigned_to = u.id
+       WHERE t.title = ? AND t.assigned_to = ? AND t.status = 'pending'
+         AND t.lead_id IS ?
+         AND t.created_at >= datetime('now', '-10 seconds')
+       ORDER BY t.id DESC LIMIT 1`,
+      [title.trim(), assignedUserId, parsedLeadId]
+    );
+    if (duplicate) {
+      res.status(200).json({ success: true, task: duplicate, deduped: true });
+      return;
+    }
 
     const insertRes = runQuery(
       `INSERT INTO tasks (lead_id, contact_id, title, due_date, status, priority, assigned_to)
        VALUES (?, ?, ?, ?, 'pending', ?, ?)`,
-      [
-        lead_id ? Number(lead_id) : null,
-        contact_id ? Number(contact_id) : null,
-        title.trim(),
-        dueDateVal,
-        taskPriority,
-        assignedUserId,
-      ]
+      [parsedLeadId, effectiveContactId, title.trim(), dueDateVal, taskPriority, assignedUserId]
     );
 
     const created = queryOne(
@@ -3343,11 +3483,11 @@ export async function createApp() {
     );
 
     // If attached to a lead, log activity
-    if (lead_id) {
+    if (parsedLeadId) {
       runQuery(
         `INSERT INTO activity_log (lead_id, author_id, note, created_at)
          VALUES (?, ?, ?, datetime('now'))`,
-        [Number(lead_id), user.id, `Created task: "${title.trim()}" (Due: ${dueDateVal}, Priority: ${taskPriority})`]
+        [parsedLeadId, user.id, `Created task: "${title.trim()}" (Due: ${dueDateVal}, Priority: ${taskPriority})`]
       );
     }
 
@@ -3365,25 +3505,56 @@ export async function createApp() {
       return;
     }
 
-    const completedAt = status === 'completed' ? new Date().toISOString() : null;
+    // Backend-enforced mutation permission: employees may only touch tasks in
+    // their allowed set (assigned to them or on leads they own/co-own), so a
+    // task id can never be used to reach another employee's work.
+    if (!userCanAccessTask(user, task)) {
+      res.status(403).json({ error: 'Forbidden: You do not have access to this task' });
+      return;
+    }
+
+    const nextStatus = status || task.status;
+    if (!['pending', 'completed'].includes(nextStatus)) {
+      res.status(400).json({ error: 'Invalid status' });
+      return;
+    }
+    const nextPriority = priority || task.priority;
+    if (!['high', 'medium', 'low'].includes(nextPriority)) {
+      res.status(400).json({ error: 'Invalid priority' });
+      return;
+    }
+
+    // Reassignment is admin-only (employees can't hand tasks to other people).
+    let nextAssignedTo = task.assigned_to;
+    if (assigned_to !== undefined && assigned_to !== null && Number(assigned_to) !== task.assigned_to) {
+      if (user.role !== 'admin') {
+        res.status(403).json({ error: 'Only admins can reassign tasks' });
+        return;
+      }
+      nextAssignedTo = Number(assigned_to);
+    }
+
+    // Compute completed_at in JS so the transition logic is explicit and
+    // reliable: completing stamps the time exactly once, reopening clears it.
+    const wasCompleted = task.status === 'completed';
+    let nextCompletedAt = task.completed_at || null;
+    if (nextStatus === 'completed' && !wasCompleted) {
+      nextCompletedAt = new Date().toISOString();
+    } else if (nextStatus === 'pending' && wasCompleted) {
+      nextCompletedAt = null;
+    }
 
     runQuery(
       `UPDATE tasks
-       SET status = COALESCE(?, status),
-           due_date = COALESCE(?, due_date),
-           title = COALESCE(?, title),
-           priority = COALESCE(?, priority),
-           assigned_to = COALESCE(?, assigned_to),
-           completed_at = CASE WHEN ? = 'completed' THEN datetime('now') WHEN ? = 'pending' THEN NULL ELSE completed_at END
+       SET status = ?, due_date = ?, title = ?, priority = ?, assigned_to = ?, completed_at = ?
        WHERE id = ?`,
       [
-        status || null,
-        due_date || null,
-        title ? title.trim() : null,
-        priority || null,
-        assigned_to ? Number(assigned_to) : null,
-        status || null,
-        status || null,
+        nextStatus,
+        due_date || task.due_date,
+        title && title.trim() ? title.trim() : task.title,
+        nextPriority,
+        nextAssignedTo,
+        nextCompletedAt,
         taskId,
       ]
     );
@@ -3410,6 +3581,17 @@ export async function createApp() {
 
   app.delete('/api/tasks/:id', authenticateToken, (req: Request, res: Response) => {
     const taskId = Number(req.params.id);
+    const user = req.user!;
+    const task = queryOne<any>('SELECT * FROM tasks WHERE id = ?', [taskId]);
+    if (!task) {
+      res.status(404).json({ error: 'Task not found' });
+      return;
+    }
+    // Deleting is a mutation: same backend-enforced scope as read/PATCH.
+    if (!userCanAccessTask(user, task)) {
+      res.status(403).json({ error: 'Forbidden: You do not have access to this task' });
+      return;
+    }
     runQuery('DELETE FROM tasks WHERE id = ?', [taskId]);
     res.json({ success: true, message: 'Task deleted' });
   });
@@ -3762,7 +3944,10 @@ export async function createApp() {
          LIMIT 6`
       );
 
-      // 3. Due tasks for today or overdue
+      // 3. Due tasks for today or overdue — scoped by the same access rules as
+      //    the tasks API so an employee's briefing never lists other people's
+      //    tasks (admins see the whole company).
+      const standupTaskAccess = taskAccessFilter(user, 't', 'l');
       const dueTasks = queryAll<any>(
         `SELECT t.id, t.lead_id, t.title, t.due_date, t.priority, t.status,
                 l.name as lead_name, l.company as lead_company,
@@ -3770,9 +3955,10 @@ export async function createApp() {
          FROM tasks t
          LEFT JOIN leads l ON t.lead_id = l.id
          LEFT JOIN users u ON t.assigned_to = u.id
-         WHERE t.status = 'pending' AND t.due_date <= date('now', '+1 day')
+         WHERE t.status = 'pending' AND t.due_date <= date('now', '+1 day')${standupTaskAccess.clause}
          ORDER BY t.priority = 'high' DESC, t.due_date ASC
-         LIMIT 8`
+         LIMIT 8`,
+        standupTaskAccess.params
       );
 
       // 4. High-value pipeline deals closing soon
@@ -3794,10 +3980,14 @@ export async function createApp() {
       const targetVal = 250000;
 
       const completedTodayRow = queryOne<any>(
-        `SELECT COUNT(*) as count FROM tasks WHERE status = 'completed' AND date(completed_at) = date('now')`
+        `SELECT COUNT(*) as count FROM tasks t LEFT JOIN leads l ON t.lead_id = l.id
+         WHERE t.status = 'completed' AND date(t.completed_at) = date('now')${standupTaskAccess.clause}`,
+        standupTaskAccess.params
       );
       const openTasksRow = queryOne<any>(
-        `SELECT COUNT(*) as count FROM tasks WHERE status = 'pending'`
+        `SELECT COUNT(*) as count FROM tasks t LEFT JOIN leads l ON t.lead_id = l.id
+         WHERE t.status = 'pending'${standupTaskAccess.clause}`,
+        standupTaskAccess.params
       );
 
       const activePropsRow = queryOne<any>(
@@ -3846,6 +4036,14 @@ export async function createApp() {
         return;
       }
 
+      // Employees may only speed-log on leads they own/co-own — this route
+      // writes activity and can create tasks, so it needs the same guard as
+      // the rest of the lead API.
+      if (!userCanAccessLead(user, lead.id, lead.assigned_to)) {
+        res.status(403).json({ error: 'Forbidden: You do not have access to this lead' });
+        return;
+      }
+
       const outcomeTitles: Record<string, string> = {
         connected: '📞 Connected Call / Positive Touchpoint',
         voicemail: '🎙️ Left Voicemail & Inbound Callback Request',
@@ -3889,7 +4087,7 @@ export async function createApp() {
             lead.contact_id || null,
             create_task.title.trim(),
             create_task.due_date || new Date(Date.now() + 86400000).toISOString().split('T')[0],
-            create_task.priority || 'medium',
+            ['high', 'medium', 'low'].includes(create_task.priority) ? create_task.priority : 'medium',
             lead.assigned_to || user.id,
           ]
         );
@@ -4313,14 +4511,16 @@ export async function createApp() {
       [likeParam, likeParam, likeParam]
     );
 
-    // Tasks search
+    // Tasks search — scoped by the same access rules as the tasks API so the
+    // global search can never surface another employee's tasks.
+    const taskSearchAccess = taskAccessFilter(user, 't', 'l');
     const tasks = queryAll(
       `SELECT t.id, t.title, t.due_date, t.status, t.priority, l.name as lead_name
        FROM tasks t
        LEFT JOIN leads l ON t.lead_id = l.id
-       WHERE LOWER(t.title) LIKE ?
+       WHERE LOWER(t.title) LIKE ?${taskSearchAccess.clause}
        LIMIT 6`,
-      [likeParam]
+      [likeParam, ...taskSearchAccess.params]
     );
 
     res.json({ leads, companies, contacts, tasks });

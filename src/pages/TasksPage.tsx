@@ -12,21 +12,37 @@ import {
   Filter,
   X,
   ArrowUpRight,
+  Check,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { scopeMatches, subscribeDataChanged } from '../utils/liveSync';
+import { useStaffDirectory } from '../hooks/useStaffDirectory';
+import { scopeMatches, subscribeDataChanged, broadcastDataChanged } from '../utils/liveSync';
 import { Task } from '../types';
 
 interface TasksPageProps {
   onNavigate: (view: string, id?: number) => void;
 }
 
+interface TaskCounts {
+  pending: number;
+  completed: number;
+  overdue: number;
+}
+
 export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
   const { authFetch, user } = useAuth();
+  const isAdmin = user?.role === 'admin';
+  // Live staff directory for the admin employee filter + assign-to dropdown.
+  const { staff: employees } = useStaffDirectory();
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [counts, setCounts] = useState<TaskCounts>({ pending: 0, completed: 0, overdue: 0 });
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<'pending' | 'completed' | 'all'>('pending');
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
+  // Admin-only filters: by employee and by due date. Employees are scoped by
+  // the backend regardless, so these never widen visibility.
+  const [employeeFilter, setEmployeeFilter] = useState<string>('all');
+  const [dueFilter, setDueFilter] = useState<string>('all');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
 
   // New task form state
@@ -34,6 +50,7 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
   const [dueDate, setDueDate] = useState('');
   const [priority, setPriority] = useState<'low' | 'medium' | 'high'>('medium');
   const [leadId, setLeadId] = useState('');
+  const [assignTo, setAssignTo] = useState(''); // admin only; '' = self
   const [availableLeads, setAvailableLeads] = useState<any[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -41,7 +58,16 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
   const fetchTasks = async () => {
     try {
       setLoading(true);
-      const url = statusFilter === 'all' ? '/api/tasks' : `/api/tasks?status=${statusFilter}`;
+      // All filtering happens server-side so that changing a filter can never
+      // drop data the user is allowed to see, and counts always reflect the
+      // full allowed set (not just the filtered page).
+      const params = new URLSearchParams();
+      if (statusFilter !== 'all') params.set('status', statusFilter);
+      if (priorityFilter !== 'all') params.set('priority', priorityFilter);
+      if (employeeFilter !== 'all') params.set('assigned_to', employeeFilter);
+      if (dueFilter !== 'all') params.set('due', dueFilter);
+      const qs = params.toString();
+      const url = `/api/tasks${qs ? `?${qs}` : ''}`;
       const [tasksRes, leadsRes] = await Promise.all([
         authFetch(url),
         authFetch('/api/leads'),
@@ -50,6 +76,7 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
       if (tasksRes.ok) {
         const data = await tasksRes.json();
         setTasks(data.tasks || []);
+        if (data.counts) setCounts(data.counts);
       }
       if (leadsRes.ok) {
         const data = await leadsRes.json();
@@ -64,14 +91,14 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
 
   useEffect(() => {
     fetchTasks();
-  }, [statusFilter]);
+  }, [statusFilter, priorityFilter, employeeFilter, dueFilter]);
 
   useEffect(
     () =>
       subscribeDataChanged((scope) => {
-        if (scopeMatches(scope, ['leads', 'staff'])) fetchTasks();
+        if (scopeMatches(scope, ['tasks', 'leads', 'staff'])) fetchTasks();
       }),
-    [authFetch, statusFilter]
+    [authFetch, statusFilter, priorityFilter, employeeFilter, dueFilter]
   );
 
   const toggleTaskStatus = async (task: Task) => {
@@ -87,7 +114,10 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: newStatus }),
       });
-      if (!res.ok) {
+      if (res.ok) {
+        // Broadcast so lead pages, dashboards, and other tabs refresh too.
+        broadcastDataChanged('tasks');
+      } else {
         // Revert on failure
         fetchTasks();
       }
@@ -98,12 +128,22 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
   };
 
   const deleteTask = async (taskId: number) => {
+    const previous = tasks;
+    setTasks((prev) => prev.filter((t) => t.id !== taskId));
     try {
-      setTasks((prev) => prev.filter((t) => t.id !== taskId));
-      await authFetch(`/api/tasks/${taskId}`, { method: 'DELETE' });
+      const res = await authFetch(`/api/tasks/${taskId}`, { method: 'DELETE' });
+      if (res.ok) {
+        broadcastDataChanged('tasks');
+      } else {
+        // Roll back the optimistic removal so the task doesn't "vanish" and
+        // reappear only after a refresh.
+        setTasks(previous);
+        const data = await res.json().catch(() => ({}));
+        console.error('Failed to delete task:', data.error || res.status);
+      }
     } catch (err) {
       console.error('Failed to delete task:', err);
-      fetchTasks();
+      setTasks(previous);
     }
   };
 
@@ -124,7 +164,7 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
           due_date: dueDate || new Date(Date.now() + 86400000).toISOString().split('T')[0],
           priority,
           lead_id: leadId ? Number(leadId) : null,
-          assigned_to: user?.id,
+          assigned_to: assignTo ? Number(assignTo) : user?.id,
         }),
       });
       const data = await res.json();
@@ -132,7 +172,11 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
       setIsAddModalOpen(false);
       setTitle('');
       setDueDate('');
+      setLeadId('');
+      setAssignTo('');
+      // Refetch + broadcast so the task shows up in lead pages/dashboards.
       fetchTasks();
+      broadcastDataChanged('tasks');
     } catch (err: any) {
       setFormError(err.message || 'Error creating task');
     } finally {
@@ -140,14 +184,9 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
     }
   };
 
-  const filteredTasks = tasks.filter((t) => {
-    if (priorityFilter !== 'all' && t.priority !== priorityFilter) return false;
-    return true;
-  });
-
-  const pendingCount = tasks.filter((t) => t.status === 'pending').length;
-  const completedCount = tasks.filter((t) => t.status === 'completed').length;
-  const highPriorityCount = tasks.filter((t) => t.status === 'pending' && t.priority === 'high').length;
+  const pendingCount = counts.pending;
+  const completedCount = counts.completed;
+  const overdueCount = counts.overdue;
 
   return (
     <div className="space-y-6">
@@ -171,7 +210,8 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
         </button>
       </div>
 
-      {/* Metrics */}
+      {/* Metrics — from server-side counts over the full allowed set, so they
+          stay accurate no matter which filters are active. */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-2xs">
           <div className="flex items-center justify-between">
@@ -182,10 +222,10 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
         </div>
         <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">High Priority</span>
+            <span className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Overdue</span>
             <AlertCircle className="h-4 w-4 text-rose-500 dark:text-rose-400" />
           </div>
-          <p className="mt-2 text-2xl font-bold text-rose-600 dark:text-rose-400">{highPriorityCount}</p>
+          <p className="mt-2 text-2xl font-bold text-rose-600 dark:text-rose-400">{overdueCount}</p>
         </div>
         <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-2xs">
           <div className="flex items-center justify-between">
@@ -231,7 +271,7 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-medium text-slate-400 dark:text-slate-500">Priority:</span>
           <select
             value={priorityFilter}
@@ -243,6 +283,52 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
             <option value="medium">Medium Priority</option>
             <option value="low">Low Priority</option>
           </select>
+
+          <span className="text-xs font-medium text-slate-400 dark:text-slate-500">Due:</span>
+          <select
+            value={dueFilter}
+            onChange={(e) => setDueFilter(e.target.value)}
+            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
+          >
+            <option value="all">Any Due Date</option>
+            <option value="overdue">Overdue</option>
+            <option value="today">Due Today</option>
+            <option value="week">Next 7 Days</option>
+          </select>
+
+          {/* Admin-only: filter the whole team's tasks by employee. */}
+          {isAdmin && (
+            <>
+              <span className="text-xs font-medium text-slate-400 dark:text-slate-500">Employee:</span>
+              <select
+                value={employeeFilter}
+                onChange={(e) => setEmployeeFilter(e.target.value)}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
+              >
+                <option value="all">All Employees</option>
+                {employees.map((emp) => (
+                  <option key={emp.id} value={emp.id}>
+                    {emp.name}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
+
+          {(priorityFilter !== 'all' || dueFilter !== 'all' || employeeFilter !== 'all') && (
+            <button
+              onClick={() => {
+                setPriorityFilter('all');
+                setDueFilter('all');
+                setEmployeeFilter('all');
+              }}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-colors"
+              title="Clear all filters"
+            >
+              <X className="h-3.5 w-3.5" />
+              <span>Clear</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -251,13 +337,13 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
         <div className="flex py-12 items-center justify-center">
           <Loader2 className="h-6 w-6 animate-spin text-indigo-600 dark:text-indigo-400" />
         </div>
-      ) : filteredTasks.length === 0 ? (
+      ) : tasks.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 py-12 text-center text-sm text-slate-500 dark:text-slate-400">
           No tasks found matching your filter.
         </div>
       ) : (
         <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden shadow-2xs">
-          {filteredTasks.map((t) => {
+          {tasks.map((t) => {
             const isCompleted = t.status === 'completed';
             const isOverdue = !isCompleted && new Date(t.due_date) < new Date(new Date().setHours(0, 0, 0, 0));
 
@@ -307,6 +393,11 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
                       >
                         {t.priority}
                       </span>
+                      {t.assigned_to_name && (
+                        <span className="inline-flex items-center rounded bg-indigo-50 dark:bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
+                          {t.assigned_to_name}
+                        </span>
+                      )}
                       {t.lead_id && (
                         <>
                           <span>•</span>
@@ -410,6 +501,26 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
                   ))}
                 </select>
               </div>
+
+              {/* Admin-only: assign the task to any employee (backend enforces
+                  this too — employees can only create self-assigned tasks). */}
+              {isAdmin && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">Assign To</label>
+                  <select
+                    value={assignTo}
+                    onChange={(e) => setAssignTo(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 text-xs text-slate-800 dark:text-slate-100 focus:border-indigo-500 focus:outline-none"
+                  >
+                    <option value="">{user?.name || 'Me'}</option>
+                    {employees.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div className="flex justify-end gap-3 pt-3 border-t border-slate-100 dark:border-slate-800/60">
                 <button

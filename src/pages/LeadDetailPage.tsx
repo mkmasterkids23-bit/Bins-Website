@@ -92,6 +92,9 @@ export const LeadDetailPage: React.FC<LeadDetailPageProps> = ({ leadId, onBack, 
   // Task quick add
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [isAddingTask, setIsAddingTask] = useState(false);
+  // Guards the quick-add form against double-submit (backend also dedupes,
+  // but this keeps the UI honest).
+  const [isSavingTask, setIsSavingTask] = useState(false);
 
   // Notes
   const [newNote, setNewNote] = useState('');
@@ -149,7 +152,9 @@ export const LeadDetailPage: React.FC<LeadDetailPageProps> = ({ leadId, onBack, 
     () =>
       subscribeDataChanged(
         (scope) => {
-          if (scopeMatches(scope, ['leads', 'staff'])) fetchLeadDetails();
+          // 'tasks' so completing/creating from the main Tasks menu refreshes
+          // this lead's task list without a reload.
+          if (scopeMatches(scope, ['leads', 'staff', 'tasks'])) fetchLeadDetails();
         },
         { ignoreOwn: true }
       ),
@@ -272,23 +277,34 @@ export const LeadDetailPage: React.FC<LeadDetailPageProps> = ({ leadId, onBack, 
 
   const handleToggleTask = async (task: Task) => {
     const nextStatus = task.status === 'completed' ? 'pending' : 'completed';
+    const previous = tasks;
     setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, status: nextStatus } : t)));
 
     try {
-      await authFetch(`/api/tasks/${task.id}`, {
+      const res = await authFetch(`/api/tasks/${task.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: nextStatus }),
       });
+      if (res.ok) {
+        broadcastDataChanged('tasks');
+      } else {
+        // Roll back the optimistic toggle so UI never diverges from the DB.
+        setTasks(previous);
+        const data = await res.json().catch(() => ({}));
+        showToast(data.error || 'Failed to update task');
+      }
     } catch (err) {
       console.error('Failed to toggle task:', err);
-      fetchLeadDetails();
+      setTasks(previous);
+      showToast('Network error while updating task');
     }
   };
 
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTaskTitle.trim()) return;
+    if (!newTaskTitle.trim() || isSavingTask) return;
+    setIsSavingTask(true);
     try {
       const res = await authFetch('/api/tasks', {
         method: 'POST',
@@ -301,14 +317,23 @@ export const LeadDetailPage: React.FC<LeadDetailPageProps> = ({ leadId, onBack, 
           assigned_to: user?.id,
         }),
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setNewTaskTitle('');
         setIsAddingTask(false);
         showToast('Action item created');
+        // Refetch from the DB (source of truth) + broadcast so the main
+        // Tasks menu and other views see it immediately.
         fetchLeadDetails();
+        broadcastDataChanged('tasks');
+      } else {
+        showToast(data.error || 'Failed to create task');
       }
     } catch (err) {
       console.error('Failed to create task:', err);
+      showToast('Network error while creating task');
+    } finally {
+      setIsSavingTask(false);
     }
   };
 
@@ -849,8 +874,10 @@ export const LeadDetailPage: React.FC<LeadDetailPageProps> = ({ leadId, onBack, 
                   />
                   <button
                     type="submit"
-                    className="rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                    disabled={isSavingTask}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
                   >
+                    {isSavingTask && <Loader2 className="h-3 w-3 animate-spin" />}
                     Add
                   </button>
                 </form>
