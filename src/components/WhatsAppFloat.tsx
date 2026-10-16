@@ -2,11 +2,10 @@
 
 import { motion } from "framer-motion";
 
-const WHATSAPP_NUMBER = "96895371076";
 const WHATSAPP_MESSAGE = "Hello BinS AI! I'd like to discuss an AI project.";
 
-export default function WhatsAppFloat() {
-  const href = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(WHATSAPP_MESSAGE)}`;
+export default function WhatsAppFloat({ whatsappNumber = "96895371076" }: { whatsappNumber?: string }) {
+  const href = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(WHATSAPP_MESSAGE)}`;
   return (
     <motion.a
       href={href}
@@ -18,7 +17,7 @@ export default function WhatsAppFloat() {
       transition={{ duration: 0.6, delay: 1, ease: [0.22, 1, 0.36, 1] }}
       whileHover={{ scale: 1.1 }}
       whileTap={{ scale: 0.9 }}
-      className="group fixed bottom-6 right-6 z-50"
+      className="group fixed bottom-[92px] right-6 z-50"
     >
       <span className="pointer-events-none absolute inset-0 rounded-full bg-[#25D366]/40 animate-[ping_2.5s_ease-out_infinite] motion-reduce:animate-none" aria-hidden="true" />
       <span className="relative flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] text-[#04080f] shadow-[0_8px_30px_rgba(37,211,102,0.4)]">

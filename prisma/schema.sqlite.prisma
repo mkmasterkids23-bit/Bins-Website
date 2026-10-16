@@ -1,0 +1,209 @@
+generator client {
+  provider   = "prisma-client-js"
+  output     = "../prisma/sqlite-client"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./db/custom.db"
+}
+
+model Admin {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  name      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model SiteSettings {
+  id             String @id @default("singleton")
+  siteName       String @default("BinS AI")
+  siteTagline    String @default("by BinS Hub")
+  logoUrl        String @default("/images/bins-logo_ai.png")
+  faviconUrl     String @default("/favicon.png")
+  heroTitle      String @default("Building the Future of Intelligent Automation")
+  heroSubtitle   String @default("BinS AI is an AI innovation company powered by BinS Hub. We help organizations discover where AI creates value, then design, build, and scale intelligent agent systems that drive measurable business impact across education, manufacturing, healthcare, and enterprise.")
+  heroCta        String @default("We don't just advise on AI. We build it, ship it, and scale it.")
+  metaTitle      String @default("BinS AI – Intelligent Agent Solutions | BinS Hub")
+  metaDescription String @default("BinS AI is an AI innovation company powered by BinS Hub.")
+  email          String @default("info@binshub.com")
+  phone          String @default("+968 953 71076")
+  whatsappNumber String @default("96895371076")
+  linkedinUrl    String @default("https://www.linkedin.com/company/binshub")
+  instagramUrl   String @default("https://www.instagram.com/binshub")
+  updatedAt      DateTime @updatedAt
+}
+
+model Stat {
+  id        String    @id @default(cuid())
+  icon      String    @default("Globe")
+  value     Int       @default(0)
+  suffix    String    @default("")
+  label     String
+  sub       String    @default("")
+  order     Int       @default(0)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+}
+
+model Service {
+  id          String    @id @default(cuid())
+  icon        String    @default("Brain")
+  title       String
+  description String
+  fullDesc    String    @default("")
+  imageUrl    String    @default("/images/hero-bg.png")
+  features    String    @default("[]")
+  deliverables String   @default("[]")
+  order       Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+}
+
+model AgentCategory {
+  id          String    @id @default(cuid())
+  icon        String    @default("GraduationCap")
+  title       String
+  tag         String
+  description String
+  imageUrl    String
+  gradient    String    @default("from-[#a0c000] to-[#7a9a00]")
+  order       Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  agents      Agent[]
+}
+
+model Agent {
+  id              String    @id @default(cuid())
+  name            String
+  shortDesc       String
+  fullDesc        String    @default("")
+  features        String    @default("[]")
+  tech            String    @default("[]")
+  isBuilt         Boolean   @default(false)
+  categoryId      String
+  category        AgentCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  order           Int       @default(0)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+}
+
+model ProcessStep {
+  id          String    @id @default(cuid())
+  num         String
+  title       String
+  description String
+  icon        String    @default("Search")
+  order       Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+}
+
+model TrustedBy {
+  id        String    @id @default(cuid())
+  name      String
+  order     Int       @default(0)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+}
+
+model Office {
+  id        String    @id @default(cuid())
+  city      String
+  address   String
+  phone     String
+  order     Int       @default(0)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+}
+
+model Project {
+  id          String    @id @default(cuid())
+  title       String
+  description String
+  imageUrl    String    @default("")
+  link        String    @default("")
+  tags        String    @default("[]")
+  order       Int       @default(0)
+  featured    Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+}
+
+model PricingPlan {
+  id          String    @id @default(cuid())
+  name        String
+  price       String
+  period      String    @default("month")
+  description String
+  features    String    @default("[]")
+  highlighted Boolean   @default(false)
+  ctaText     String    @default("Get Started")
+  order       Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+}
+
+model FooterLink {
+  id        String    @id @default(cuid())
+  group     String
+  label     String
+  href      String
+  external  Boolean   @default(false)
+  order     Int       @default(0)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+}
+
+model MenuItem {
+  id        String       @id @default(cuid())
+  label     String
+  href      String
+  external  Boolean      @default(false)
+  order     Int          @default(0)
+  children  SubMenuItem[]
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  deletedAt DateTime?
+}
+
+model SubMenuItem {
+  id        String    @id @default(cuid())
+  label     String
+  href      String
+  external  Boolean   @default(false)
+  order     Int       @default(0)
+  parentId  String
+  parent    MenuItem  @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+}
+
+model Download {
+  id          String    @id @default(cuid())
+  title       String
+  description String    @default("")
+  fileName    String
+  filePath    String
+  fileSize    String    @default("")
+  fileType    String    @default("")
+  downloads   Int       @default(0)
+  order       Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+}

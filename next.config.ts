@@ -1,12 +1,12 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  output: "export",
-  assetPrefix: "./",
   images: {
     unoptimized: true,
   },
-  /* config options here */
+  outputFileTracingIncludes: {
+    "/*": ["./prisma/db/custom.db"],
+  },
   typescript: {
     ignoreBuildErrors: true,
   },
