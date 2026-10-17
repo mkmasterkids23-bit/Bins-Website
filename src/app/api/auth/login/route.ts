@@ -2,12 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import crypto from "crypto";
 import { db } from "@/lib/db";
-
-function hashPassword(password: string) {
-  return crypto.createHash("sha256").update(password).digest("hex");
-}
-
-const ADMIN_PASSWORD = "admin123";
+import { verifyPassword } from "@/lib/password";
 
 export async function POST(request: NextRequest) {
   try {
@@ -18,15 +13,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Password is required" }, { status: 400 });
     }
 
-    const hashedPassword = hashPassword(password);
-
-    if (hashPassword(ADMIN_PASSWORD) !== hashedPassword) {
-      return NextResponse.json({ error: "Invalid password" }, { status: 401 });
-    }
-
+    // The password is verified against the hash stored in the database.
+    // There is intentionally no hardcoded fallback credential in this file.
     const admin = await db.admin.findFirst();
     if (!admin) {
       return NextResponse.json({ error: "Admin not found" }, { status: 500 });
+    }
+
+    if (!verifyPassword(password, admin.password)) {
+      return NextResponse.json({ error: "Invalid password" }, { status: 401 });
     }
 
     const token = crypto.randomUUID();

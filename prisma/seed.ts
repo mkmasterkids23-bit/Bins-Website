@@ -1,10 +1,17 @@
 import { PrismaClient } from "@prisma/client";
 import crypto from "crypto";
+import { hashPassword } from "../src/lib/password";
 
 const prisma = new PrismaClient();
 
-const hash = (p: string) =>
-  crypto.createHash("sha256").update(p).digest("hex");
+/** 20-char unambiguous password for the no-env fallback path. */
+function randomPassword(): string {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+  const bytes = crypto.randomBytes(20);
+  let out = "";
+  for (let i = 0; i < 20; i++) out += alphabet[bytes[i] % alphabet.length];
+  return out;
+}
 
 const builtAgents = [
   "Customer Support Chatbot",
@@ -18,12 +25,20 @@ const builtAgents = [
 
 async function main() {
   // ── Admin user ──
+  // Password comes from ADMIN_PASSWORD; never hardcode a credential in the
+  // repo. If unset, generate a random one and print it once so a fresh seed
+  // still yields a usable, non-guessable admin login.
+  const adminPassword = process.env.ADMIN_PASSWORD || randomPassword();
+  if (!process.env.ADMIN_PASSWORD) {
+    console.log(`\n  ADMIN_PASSWORD (randomly generated, store it now): ${adminPassword}\n`);
+  }
+
   await prisma.admin.upsert({
     where: { email: "admin@binshub.com" },
     update: {},
     create: {
       email: "admin@binshub.com",
-      password: hash("admin123"),
+      password: hashPassword(adminPassword),
       name: "Admin",
     },
   });
