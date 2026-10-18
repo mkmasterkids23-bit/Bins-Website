@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import { Renderer, Program, Mesh, Triangle } from "ogl";
 import "./Lightfall.css";
 
@@ -188,7 +188,7 @@ interface LightfallProps {
   mouseStrength?: number;
   mouseRadius?: number;
   mouseDampening?: number;
-  mixBlendMode?: string;
+  mixBlendMode?: CSSProperties["mixBlendMode"];
 }
 
 const Lightfall = ({
