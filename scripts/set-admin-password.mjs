@@ -42,14 +42,13 @@ await db.admin.update({
 
 const check = await db.admin.findFirst();
 const okNew = verifyPassword(supplied, check.password);
-const okOld = verifyPassword("admin123", check.password);
 console.log("Stored hash format :", check.password.slice(0, 7) + "…");
 console.log("New password works :", okNew);
-console.log('"admin123" works    :', okOld);
 await db.$disconnect();
 
-if (!okNew || okOld) {
+// Only assert that "admin123" is rejected when it isn't the password being set.
+if (!okNew || (supplied !== "admin123" && verifyPassword("admin123", check.password))) {
   console.error("VERIFICATION FAILED");
   process.exit(1);
 }
-console.log("Password rotated successfully.");
+console.log("Password set successfully.");
