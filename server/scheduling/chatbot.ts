@@ -30,6 +30,8 @@ import {
   get_region_breakdown,
   get_status_breakdown,
   list_clients,
+  list_my_tasks,
+  my_tasks_summary,
 } from '../crmInsights.js';
 
 /**
@@ -72,6 +74,9 @@ export type SchedulingIntent =
   | 'my_meetings_tomorrow'
   | 'my_meetings_upcoming'
   | 'my_meetings_at_time'
+  | 'my_tasks'
+  | 'my_tasks_today'
+  | 'my_tasks_overdue'
   | 'my_clients'
   | 'my_meeting_by_id'
   | 'employee_schedule'
@@ -133,9 +138,19 @@ export function detectIntent(message: string): SchedulingIntent {
     /\b(my (clients|customers)|clients i('| a)?m handling|who am i handling)\b/.test(q)
   )
     return 'my_clients';
-  if (/\b(today|this morning|this afternoon|this evening)\b/.test(q)) return 'my_meetings_today';
+  if (/\b(today|this morning|this afternoon|this evening)\b/.test(q)) {
+    // "tasks due today" routes to the task handler; a bare "today" still
+    // means meetings (existing behaviour preserved).
+    if (/\b(task|tasks|todo|to-?do)\b/.test(q)) return 'my_tasks_today';
+    return 'my_meetings_today';
+  }
   if (/\b(tomorrow|next day)\b/.test(q)) return 'my_meetings_tomorrow';
   if (/\b(meeting|appointment|demo|call)\s*#?\s*(\d+)/.test(q)) return 'my_meeting_by_id';
+  // Task questions route before the generic meeting/upcoming fallbacks so
+  // "what tasks do I have" never lands on the meeting handler.
+  if (/\b(overdue|late|missed)\b/.test(q) && /\b(task|tasks|todo|to-?do)\b/.test(q))
+    return 'my_tasks_overdue';
+  if (/\b(task|tasks|todo|to-?do|deadline|deadlines|pending work)\b/.test(q)) return 'my_tasks';
   if (/\b(who am i meeting|who do i meet|meeting at|meet at|at \d{1,2}\s?(am|pm))\b/.test(q))
     return 'my_meetings_at_time';
   if (/\b(upcoming|next (meeting|week|meetings)|coming up|this week|next \d+ days)\b/.test(q))
@@ -394,6 +409,77 @@ function handleUpcoming(actor: SchedulingActor, days = 14): ChatbotReply {
     meetingIds: meetings.map((m) => m.id),
     mutated: false,
     meetings,
+  };
+}
+
+// ==========================================
+// TASK INTENT HANDLERS (permission-scoped via list_my_tasks / my_tasks_summary)
+// ==========================================
+
+function taskLine(t: { title: string; due_date: string; status: string; priority: string; lead_name: string | null; lead_company: string | null; assigned_to_name: string | null }): string {
+  const deal = t.lead_name
+    ? ` — ${t.lead_name}${t.lead_company ? ` (${t.lead_company})` : ''}`
+    : '';
+  const owner = t.assigned_to_name ? ` — owner: ${t.assigned_to_name}` : '';
+  return `- [${t.status}] ${t.title} (due ${t.due_date}, ${t.priority})${deal}${owner}`;
+}
+
+function handleMyTasks(actor: SchedulingActor): ChatbotReply {
+  const tasks = list_my_tasks(actor, { limit: 15 });
+  const summary = my_tasks_summary(actor);
+  if (tasks.length === 0) {
+    return {
+      reply: `You have no open tasks. (Total open: ${summary.open}, overdue: ${summary.overdue}.)`,
+      intent: 'my_tasks',
+      meetingIds: [],
+      mutated: false,
+    };
+  }
+  const lines = tasks.map(taskLine).join('\n');
+  return {
+    reply:
+      `Your open tasks (${summary.open} total, ${summary.due_today} due today, ${summary.overdue} overdue, ${summary.in_progress} in progress):\n\n${lines}`,
+    intent: 'my_tasks',
+    meetingIds: [],
+    mutated: false,
+  };
+}
+
+function handleMyTasksToday(actor: SchedulingActor): ChatbotReply {
+  const tasks = list_my_tasks(actor, { due: 'today', limit: 15 });
+  if (tasks.length === 0) {
+    return {
+      reply: 'You have no tasks due today.',
+      intent: 'my_tasks_today',
+      meetingIds: [],
+      mutated: false,
+    };
+  }
+  const lines = tasks.map(taskLine).join('\n');
+  return {
+    reply: `Your tasks due today (${tasks.length}):\n\n${lines}`,
+    intent: 'my_tasks_today',
+    meetingIds: [],
+    mutated: false,
+  };
+}
+
+function handleMyTasksOverdue(actor: SchedulingActor): ChatbotReply {
+  const tasks = list_my_tasks(actor, { due: 'overdue', limit: 15 });
+  if (tasks.length === 0) {
+    return {
+      reply: 'Nothing overdue — you are all caught up.',
+      intent: 'my_tasks_overdue',
+      meetingIds: [],
+      mutated: false,
+    };
+  }
+  const lines = tasks.map(taskLine).join('\n');
+  return {
+    reply: `Your overdue tasks (${tasks.length}):\n\n${lines}`,
+    intent: 'my_tasks_overdue',
+    meetingIds: [],
+    mutated: false,
   };
 }
 
@@ -958,6 +1044,9 @@ function helpReply(actor: SchedulingActor): ChatbotReply {
     'Which clients am I handling?',
     'Show me my upcoming meetings',
     'Show me meeting 3',
+    'What tasks do I have?',
+    'What tasks are due today?',
+    'What tasks are overdue?',
   ];
 
   const crmExamples = [
@@ -1070,6 +1159,12 @@ export async function handleSchedulingMessage(
         return handleCrmTeam(actor);
       case 'my_meetings_upcoming':
         return handleUpcoming(actor);
+      case 'my_tasks':
+        return handleMyTasks(actor);
+      case 'my_tasks_today':
+        return handleMyTasksToday(actor);
+      case 'my_tasks_overdue':
+        return handleMyTasksOverdue(actor);
       default:
         // Last chance: the message may name a client without using the word
         // "client" (e.g. "tell me about Marcus Sterling"). Resolve it against

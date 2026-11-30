@@ -513,10 +513,16 @@ export const EmployeeProfilePage: React.FC<EmployeeProfilePageProps> = ({
                       className={`shrink-0 rounded px-2 py-0.5 text-[10px] font-semibold ${
                         task.status === 'completed'
                           ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                          : task.status === 'in_progress'
+                            ? 'bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-300'
+                            : 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300'
                       }`}
                     >
-                      {task.status === 'completed' ? 'Completed' : 'Pending'}
+                      {task.status === 'completed'
+                        ? 'Completed'
+                        : task.status === 'in_progress'
+                          ? 'In Progress'
+                          : 'Pending'}
                     </span>
                   </div>
                 ))}

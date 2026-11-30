@@ -25,6 +25,21 @@ import {
   isValidTime,
   normalizeReminderOffsets,
 } from './time.js';
+import { mirrorMeetingToSupabase } from '../supabaseWorkSync.js';
+
+/**
+ * Fire-and-forget durability: push the just-mutated meeting to Supabase so it
+ * survives a serverless cold start. Every caller (REST routes AND the chatbot)
+ * funnels through these actions, so hooking them here - rather than in each
+ * route - is what keeps chatbot-created meetings from vanishing on refresh.
+ *
+ * Deliberately not awaited: the local write has already succeeded and the next
+ * hydration reconciles, so a Supabase hiccup must never fail the user's request.
+ * Errors are swallowed inside the mirror itself.
+ */
+function persistMeeting(meetingId: number): void {
+  void mirrorMeetingToSupabase(meetingId);
+}
 
 /**
  * ==========================================
@@ -122,6 +137,7 @@ export function create_meeting(
 
   const meeting = queryOne<MeetingRow>(MEETING_SELECT + ' WHERE m.id = ?', [meetingId]);
   if (!meeting) throw new SchedulingError('Meeting could not be created', 500);
+  persistMeeting(meetingId);
 
   const when = formatStampLabel(meeting.meeting_date, meeting.start_time);
   for (const userId of employeeIds) {
@@ -298,6 +314,7 @@ export function update_meeting(
 
   const updated = queryOne<MeetingRow>(MEETING_SELECT + ' WHERE m.id = ?', [meetingId]);
   if (!updated) throw new SchedulingError('Meeting not found', 404);
+  persistMeeting(meetingId);
   return toMeetingView(updated);
 }
 
@@ -360,6 +377,7 @@ export function cancel_meeting(
 
   const cancelled = queryOne<MeetingRow>(MEETING_SELECT + ' WHERE m.id = ?', [meetingId]);
   if (!cancelled) throw new SchedulingError('Meeting not found', 404);
+  persistMeeting(meetingId);
   return toMeetingView(cancelled);
 }
 
@@ -453,6 +471,7 @@ export function assign_employee(
   }
 
   runQuery("UPDATE meetings SET updated_at = datetime('now') WHERE id = ?", [meetingId]);
+  persistMeeting(meetingId);
 
   const updated = queryOne<MeetingRow>(MEETING_SELECT + ' WHERE m.id = ?', [meetingId]);
   if (!updated) throw new SchedulingError('Meeting not found', 404);

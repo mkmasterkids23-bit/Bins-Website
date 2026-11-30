@@ -408,7 +408,7 @@ function employeeMetrics(range: AnalyticsRange): EmployeeMetrics[] {
               WHERE t.assigned_to = u.id AND t.status = 'completed'
                 AND date(t.completed_at) >= date(?) AND date(t.completed_at) <= date(?)) AS tasks_completed_prev,
             (SELECT COUNT(*) FROM tasks t
-              WHERE t.assigned_to = u.id AND t.status = 'pending') AS tasks_pending,
+              WHERE t.assigned_to = u.id AND t.status != 'completed') AS tasks_pending,
             (SELECT COUNT(*) FROM leads l
               WHERE l.deleted_at IS NULL AND date(l.updated_at) >= date(?)
                 AND date(l.updated_at) <= date(?) AND ${ownedBy('l')}) AS clients_touched,
@@ -525,8 +525,8 @@ function buildOverview(range: AnalyticsRange) {
   const taskTotals = queryOne<Record<string, unknown>>(
     `SELECT COUNT(*) AS total,
             SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed,
-            SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
-            SUM(CASE WHEN status = 'pending' AND date(due_date) <= date(?) THEN 1 ELSE 0 END) AS due
+            SUM(CASE WHEN status != 'completed' THEN 1 ELSE 0 END) AS pending,
+            SUM(CASE WHEN status != 'completed' AND date(due_date) <= date(?) THEN 1 ELSE 0 END) AS due
      FROM tasks`,
     [today]
   );
@@ -1667,7 +1667,7 @@ function buildClientDetail(leadId: number) {
   const tasks = queryAll<Record<string, unknown>>(
     `SELECT t.id, t.title, t.status, t.priority, t.due_date, t.created_at, t.completed_at
        FROM tasks t WHERE t.lead_id = ?
-      ORDER BY CASE WHEN t.status = 'pending' THEN 0 ELSE 1 END, t.due_date ASC`,
+      ORDER BY CASE WHEN t.status != 'completed' THEN 0 ELSE 1 END, t.due_date ASC`,
     [leadId]
   ).map((row) => ({
     id: num(row.id),

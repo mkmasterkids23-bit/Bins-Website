@@ -1,4 +1,5 @@
 import { queryAll, queryOne, runQuery, systemAuthorId } from './db.js';
+import { mirrorUnsyncedTasksToSupabase } from './supabaseWorkSync.js';
 
 export interface AutomationPayload {
   leadId: number;
@@ -217,6 +218,12 @@ export async function runAutomationsForEvent(
     }
   } catch (err) {
     console.error('Error running automations for event:', triggerEvent, err);
+  }
+
+  // Automation-created tasks must survive a cold start too. Fire-and-forget:
+  // the local rows are already committed and the next hydration reconciles.
+  if (tasksCreated > 0) {
+    void mirrorUnsyncedTasksToSupabase();
   }
 
   return { executedRules, tasksCreated };

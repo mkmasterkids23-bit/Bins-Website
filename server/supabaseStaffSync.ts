@@ -1,4 +1,4 @@
-import { Pool, PoolClient } from 'pg';
+﻿import { Pool, PoolClient } from 'pg';
 import { queryAll, queryOne, runQuery } from './db.js';
 
 type StaffRow = {
@@ -179,7 +179,7 @@ export async function createSupabaseStaff(input: {
       return Number.isSafeInteger(suffix) ? Math.max(max, suffix) : max;
     }, 0);
     const localId = Math.max(input.minId, remoteMax + 1);
-    const uuid = `b0000000-0000-4000-8000-${localId.toString(16).padStart(12, '0')}`;
+    const uuid = `b0000000-0000-4000-8000-${localId.toString().padStart(12, '0')}`;
     const existing = await client.query(
       'SELECT 1 FROM public.users WHERE lower(email) = lower($1) LIMIT 1',
       [input.email]
@@ -206,7 +206,7 @@ export async function createSupabaseStaff(input: {
 }
 
 export function supabaseUserUuid(localId: number): string {
-  return `b0000000-0000-4000-8000-${localId.toString(16).padStart(12, '0')}`;
+  return `b0000000-0000-4000-8000-${localId.toString().padStart(12, '0')}`;
 }
 
 export async function updateSupabaseStaff(input: {
@@ -364,7 +364,7 @@ export async function mirrorLeadAssignmentToSupabase(
     const assignments = ['assigned_to = $1', 'updated_at = now()'];
     const params: unknown[] = [
       assigneeId,
-      `c0000000-0000-4000-8000-${leadId.toString(16).padStart(12, '0')}`,
+      supabaseLeadUuid(leadId),
     ];
     const fields: Array<[keyof typeof changes, string]> = [
       ['name', 'name'],
@@ -396,7 +396,7 @@ export async function mirrorLeadAssignmentToSupabase(
       await client.query(
         `DELETE FROM public.lead_co_assignments
          WHERE lead_id = $1`,
-        [`c0000000-0000-4000-8000-${leadId.toString(16).padStart(12, '0')}`]
+        [supabaseLeadUuid(leadId)]
       );
     }
   });
@@ -410,7 +410,7 @@ export async function setSupabaseLeadDeleted(input: {
   deletedBy?: string | null;
 }): Promise<void> {
   await withSupabaseTransaction(async (client) => {
-    const leadUuid = `c0000000-0000-4000-8000-${input.leadId.toString(16).padStart(12, '0')}`;
+    const leadUuid = supabaseLeadUuid(input.leadId);
     const update = await client.query(
       `UPDATE public.clients
        SET deleted_at = $1, updated_at = now()
@@ -484,7 +484,7 @@ export async function insertSupabaseLead(input: {
          expected_close_date = excluded.expected_close_date,
          assigned_to = excluded.assigned_to, updated_at = now()`,
       [
-        `c0000000-0000-4000-8000-${input.id.toString(16).padStart(12, '0')}`,
+        supabaseLeadUuid(input.id),
         input.name,
         input.email,
         input.phone,
@@ -514,7 +514,7 @@ export async function insertSupabaseLead(input: {
         `INSERT INTO public.lead_co_assignments (lead_id, user_id)
          VALUES ($1, $2) ON CONFLICT (lead_id, user_id) DO NOTHING`,
         [
-          `c0000000-0000-4000-8000-${input.id.toString(16).padStart(12, '0')}`,
+          supabaseLeadUuid(input.id),
           staff.rows[0].id,
         ]
       );
@@ -525,7 +525,7 @@ export async function insertSupabaseLead(input: {
          VALUES ($1, $2, $3)
          ON CONFLICT (lead_id, checklist_id) DO UPDATE SET label = excluded.label`,
         [
-          `c0000000-0000-4000-8000-${input.id.toString(16).padStart(12, '0')}`,
+          supabaseLeadUuid(input.id),
           requirement.checklist_id,
           requirement.label,
         ]
@@ -534,9 +534,20 @@ export async function insertSupabaseLead(input: {
   });
 }
 
+export function localLeadIdFromRemoteUuid(uuid: string | null | undefined): number | null {
+  const match = uuid?.match(/^c0000000-0000-4000-8000-([0-9a-f]{12})$/i);
+  if (!match) return null;
+  const id = Number.parseInt(match[1], 16);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+export function supabaseLeadUuid(localId: number): string {
+  return `c0000000-0000-4000-8000-${localId.toString(16).padStart(12, '0')}`;
+}
+
 export async function syncSupabaseLeadAssignmentsToSqlite(): Promise<void> {
   // `is_final` may not exist on older Supabase databases until migration
-  // 20261012000000_final-leads.sql runs — probe first so the whole leads
+  // 20261012000000_final-leads.sql runs â€” probe first so the whole leads
   // list doesn't 503 in the meantime.
   let hasFinalFlag = true;
   try {
@@ -582,10 +593,8 @@ export async function syncSupabaseLeadAssignmentsToSqlite(): Promise<void> {
 
   const localLeadIds: number[] = [];
   for (const row of result.rows) {
-    const match = row.id.match(/^c0000000-0000-4000-8000-([0-9a-fA-F]{12})$/);
-    if (!match) continue;
-    const leadId = Number.parseInt(match[1], 16);
-    if (!Number.isSafeInteger(leadId) || leadId <= 0) continue;
+    const leadId = localLeadIdFromRemoteUuid(row.id);
+    if (leadId === null) continue;
     localLeadIds.push(leadId);
     const user = row.assigned_email
       ? queryOne<{ id: number }>('SELECT id FROM users WHERE lower(email) = lower(?)', [row.assigned_email])
@@ -662,9 +671,8 @@ export async function syncSupabaseLeadAssignmentsToSqlite(): Promise<void> {
     runQuery(`DELETE FROM lead_requirements WHERE lead_id IN (${placeholders})`, localLeadIds);
   }
   for (const assignment of remoteCoAssignments.rows) {
-    const match = assignment.lead_id.match(/^c0000000-0000-4000-8000-([0-9a-fA-F]{12})$/);
-    if (!match) continue;
-    const leadId = Number.parseInt(match[1], 16);
+    const leadId = localLeadIdFromRemoteUuid(assignment.lead_id);
+    if (leadId === null) continue;
     const user = queryOne<{ id: number }>(
       'SELECT id FROM users WHERE lower(email) = lower(?)',
       [assignment.email]
@@ -677,9 +685,8 @@ export async function syncSupabaseLeadAssignmentsToSqlite(): Promise<void> {
     }
   }
   for (const requirement of remoteRequirements.rows) {
-    const match = requirement.lead_id.match(/^c0000000-0000-4000-8000-([0-9a-fA-F]{12})$/);
-    if (!match) continue;
-    const leadId = Number.parseInt(match[1], 16);
+    const leadId = localLeadIdFromRemoteUuid(requirement.lead_id);
+    if (leadId === null) continue;
     if (localLeadIds.includes(leadId)) {
       runQuery(
         `INSERT OR IGNORE INTO lead_requirements (lead_id, checklist_id, label)
@@ -689,12 +696,7 @@ export async function syncSupabaseLeadAssignmentsToSqlite(): Promise<void> {
     }
   }
   for (const suppression of remoteSuppressions.rows) {
-    let localLeadId: number | null = null;
-    const match = suppression.lead_id?.match(/^c0000000-0000-4000-8000-([0-9a-fA-F]{12})$/);
-    if (match) {
-      const id = Number.parseInt(match[1], 16);
-      if (Number.isSafeInteger(id) && id > 0) localLeadId = id;
-    }
+    const localLeadId = localLeadIdFromRemoteUuid(suppression.lead_id);
     runQuery(
       `INSERT INTO lead_suppressions (sheet_row_id, lead_name, lead_id, deleted_by)
        VALUES (?, ?, ?, ?)
@@ -732,7 +734,7 @@ function remoteFormFieldId(localId: number): string {
   if (!Number.isSafeInteger(localId) || localId <= 0 || localId >= 2 ** 48) {
     throw new Error(`Invalid local form-field id: ${localId}`);
   }
-  return localId.toString(16).padStart(12, '0');
+  return localId.toString().padStart(12, '0');
 }
 
 export async function listSupabaseClientFormFields(): Promise<SupabaseClientFormField[]> {

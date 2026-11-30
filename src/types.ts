@@ -114,7 +114,7 @@ export interface Task {
   lead_company?: string | null;
   title: string;
   due_date: string;
-  status: 'pending' | 'completed';
+  status: 'pending' | 'in_progress' | 'completed';
   priority: 'low' | 'medium' | 'high';
   assigned_to?: number | null;
   assigned_to_name?: string | null;
@@ -370,7 +370,7 @@ export interface EmployeeProfileStats {
     id: number;
     title: string;
     due_date: string;
-    status: 'pending' | 'completed';
+    status: 'pending' | 'in_progress' | 'completed';
     priority: string;
     lead_id: number | null;
     lead_name?: string | null;

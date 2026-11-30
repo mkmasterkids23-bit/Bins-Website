@@ -48,6 +48,14 @@ import {
 } from './server/scheduling/index.js';
 import { handleSchedulingMessage, polishReply, suggestedQuestions } from './server/scheduling/chatbot.js';
 import {
+  deleteSupabaseMeeting,
+  deleteSupabaseTask,
+  mirrorMeetingToSupabase,
+  mirrorTaskToSupabase,
+  mirrorUnsyncedTasksToSupabase,
+  syncSupabaseWorkToSqlite,
+} from './server/supabaseWorkSync.js';
+import {
   createSupabaseClientFormField,
   createSupabaseStaff,
   createSupabaseWebsiteChecklist,
@@ -107,6 +115,16 @@ const PORT = process.env.PORT ? Number(process.env.PORT) : 3000;
 export async function createApp() {
   // Initialize Database
   await getDb();
+
+  // Durable source of truth: on a fresh serverless instance the local cache is
+  // empty, so pull tasks + meetings (and their participants/reminders) back from
+  // Supabase before serving any request. Best-effort — a Supabase blip must not
+  // block boot, and the throttled sync re-runs on the next read anyway.
+  try {
+    await syncSupabaseWorkToSqlite({ force: true });
+  } catch (error) {
+    console.error('Failed to hydrate tasks/meetings from Supabase:', error);
+  }
 
   const app = express();
   // Complaint messages can carry up to 4 × 5 MB base64 attachments, which
@@ -1194,7 +1212,7 @@ export async function createApp() {
              (SELECT COUNT(*) FROM activity_log WHERE lead_id = l.id) as notes_count,
              (SELECT COUNT(*) FROM email_logs WHERE lead_id = l.id) as emails_count,
              (SELECT COUNT(*) FROM tasks WHERE lead_id = l.id) as tasks_count,
-             (SELECT COUNT(*) FROM tasks WHERE lead_id = l.id AND status = 'pending') as pending_tasks_count,
+             (SELECT COUNT(*) FROM tasks WHERE lead_id = l.id AND status != 'completed') as pending_tasks_count,
              (SELECT GROUP_CONCAT(label, ', ') FROM lead_requirements WHERE lead_id = l.id) as website_requirements
       FROM leads l
       LEFT JOIN users u ON l.assigned_to = u.id
@@ -1990,6 +2008,7 @@ export async function createApp() {
               lead.assigned_to || user.id,
             ]
           );
+          void mirrorUnsyncedTasksToSupabase();
         }
 
         affectedCount++;
@@ -2105,7 +2124,7 @@ export async function createApp() {
                    AND (l.assigned_to = u.id OR EXISTS (
                      SELECT 1 FROM lead_co_assignments ca WHERE ca.lead_id = l.id AND ca.user_id = u.id
                    ))) as pipeline_value,
-                (SELECT COUNT(*) FROM tasks t WHERE t.assigned_to = u.id AND t.status = 'pending') as pending_tasks,
+                (SELECT COUNT(*) FROM tasks t WHERE t.assigned_to = u.id AND t.status != 'completed') as pending_tasks,
                 (SELECT COUNT(*) FROM tasks t WHERE t.assigned_to = u.id AND t.status = 'completed') as completed_tasks,
                 (SELECT COUNT(*) FROM tasks t WHERE t.assigned_to = u.id) as total_tasks
          FROM users u
@@ -2182,7 +2201,7 @@ export async function createApp() {
       const taskTotals = queryOne<Record<string, any>>(
         `SELECT COUNT(*) as total,
                 SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) as completed,
-                SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending
+                SUM(CASE WHEN status != 'completed' THEN 1 ELSE 0 END) as pending
          FROM tasks`
       );
       const tasksOverview = {
@@ -2428,7 +2447,7 @@ export async function createApp() {
       const taskStats = queryOne<Record<string, any>>(
         `SELECT COUNT(*) AS total,
                 SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed,
-                SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending
+                SUM(CASE WHEN status != 'completed' THEN 1 ELSE 0 END) AS pending
          FROM tasks WHERE assigned_to = ?`,
         [employeeId]
       );
@@ -2446,7 +2465,7 @@ export async function createApp() {
          FROM tasks t
          LEFT JOIN leads l ON l.id = t.lead_id
          WHERE t.assigned_to = ?
-         ORDER BY CASE WHEN t.status = 'pending' THEN 0 ELSE 1 END, t.due_date ASC
+         ORDER BY CASE WHEN t.status != 'completed' THEN 0 ELSE 1 END, t.due_date ASC
          LIMIT 5`,
         [employeeId]
       );
@@ -3314,9 +3333,17 @@ export async function createApp() {
   // ==========================================
   // TASKS & REMINDERS API
   // ==========================================
-  app.get('/api/tasks', authenticateToken, (req: Request, res: Response) => {
+  app.get('/api/tasks', authenticateToken, async (req: Request, res: Response) => {
     const user = req.user!;
     const { lead_id, status, assigned_to, priority, due } = req.query;
+
+    // Throttled (no-op when warm): guarantee tasks other instances created are
+    // present before we build the list + counts.
+    try {
+      await syncSupabaseWorkToSqlite();
+    } catch (error) {
+      console.error('Failed to hydrate tasks before read:', error);
+    }
 
     let sql = `
       SELECT t.*, l.name as lead_name, l.company as lead_company, u.name as assigned_to_name
@@ -3340,8 +3367,13 @@ export async function createApp() {
     }
 
     if (status && status !== 'all') {
-      sql += ' AND t.status = ?';
-      params.push(status);
+      if (status === 'active') {
+        // The Pending tab shows all non-completed work (pending + in progress).
+        sql += " AND t.status IN ('pending', 'in_progress')";
+      } else {
+        sql += ' AND t.status = ?';
+        params.push(status);
+      }
     }
 
     // Admin filters (also honored for employees, but always within the access
@@ -3349,6 +3381,9 @@ export async function createApp() {
     if (assigned_to && assigned_to !== 'all') {
       if (assigned_to === 'unassigned') {
         sql += ' AND (t.assigned_to IS NULL OR t.assigned_to = 0)';
+      } else if (assigned_to === 'mine') {
+        sql += ' AND t.assigned_to = ?';
+        params.push(user.id);
       } else {
         sql += ' AND t.assigned_to = ?';
         params.push(Number(assigned_to));
@@ -3362,7 +3397,7 @@ export async function createApp() {
 
     if (due && due !== 'all') {
       if (due === 'overdue') {
-        sql += " AND t.status = 'pending' AND t.due_date < date('now')";
+        sql += " AND t.status != 'completed' AND t.due_date < date('now')";
       } else if (due === 'today') {
         sql += " AND t.due_date = date('now')";
       } else if (due === 'week') {
@@ -3383,7 +3418,7 @@ export async function createApp() {
     const counts = {
       pending: Number(
         queryOne<{ c: number }>(
-          `SELECT COUNT(*) as c FROM tasks t LEFT JOIN leads l ON t.lead_id = l.id WHERE t.status = 'pending'${countScope}`,
+          `SELECT COUNT(*) as c FROM tasks t LEFT JOIN leads l ON t.lead_id = l.id WHERE t.status != 'completed'${countScope}`,
           access.params
         )?.c || 0
       ),
@@ -3395,7 +3430,13 @@ export async function createApp() {
       ),
       overdue: Number(
         queryOne<{ c: number }>(
-          `SELECT COUNT(*) as c FROM tasks t LEFT JOIN leads l ON t.lead_id = l.id WHERE t.status = 'pending' AND t.due_date < date('now')${countScope}`,
+          `SELECT COUNT(*) as c FROM tasks t LEFT JOIN leads l ON t.lead_id = l.id WHERE t.status != 'completed' AND t.due_date < date('now')${countScope}`,
+          access.params
+        )?.c || 0
+      ),
+      in_progress: Number(
+        queryOne<{ c: number }>(
+          `SELECT COUNT(*) as c FROM tasks t LEFT JOIN leads l ON t.lead_id = l.id WHERE t.status = 'in_progress'${countScope}`,
           access.params
         )?.c || 0
       ),
@@ -3456,7 +3497,7 @@ export async function createApp() {
        FROM tasks t
        LEFT JOIN leads l ON t.lead_id = l.id
        LEFT JOIN users u ON t.assigned_to = u.id
-       WHERE t.title = ? AND t.assigned_to = ? AND t.status = 'pending'
+       WHERE t.title = ? AND t.assigned_to = ? AND t.status != 'completed'
          AND t.lead_id IS ?
          AND t.created_at >= datetime('now', '-10 seconds')
        ORDER BY t.id DESC LIMIT 1`,
@@ -3472,6 +3513,10 @@ export async function createApp() {
        VALUES (?, ?, ?, ?, 'pending', ?, ?)`,
       [parsedLeadId, effectiveContactId, title.trim(), dueDateVal, taskPriority, assignedUserId]
     );
+
+    // Write-through so the task survives a serverless cold start even before the
+    // next hydration. Best-effort: the local row is already committed.
+    void mirrorTaskToSupabase(insertRes.lastInsertRowid);
 
     const created = queryOne(
       `SELECT t.*, l.name as lead_name, u.name as assigned_to_name
@@ -3514,7 +3559,7 @@ export async function createApp() {
     }
 
     const nextStatus = status || task.status;
-    if (!['pending', 'completed'].includes(nextStatus)) {
+    if (!['pending', 'in_progress', 'completed'].includes(nextStatus)) {
       res.status(400).json({ error: 'Invalid status' });
       return;
     }
@@ -3540,7 +3585,7 @@ export async function createApp() {
     let nextCompletedAt = task.completed_at || null;
     if (nextStatus === 'completed' && !wasCompleted) {
       nextCompletedAt = new Date().toISOString();
-    } else if (nextStatus === 'pending' && wasCompleted) {
+    } else if (nextStatus !== 'completed' && wasCompleted) {
       nextCompletedAt = null;
     }
 
@@ -3568,6 +3613,10 @@ export async function createApp() {
       [taskId]
     );
 
+    // Write-through to Supabase so the status/priority/assignee change survives
+    // a cold start. Best-effort.
+    void mirrorTaskToSupabase(taskId);
+
     if (task.lead_id && status && status !== task.status) {
       runQuery(
         `INSERT INTO activity_log (lead_id, author_id, note, created_at)
@@ -3593,6 +3642,8 @@ export async function createApp() {
       return;
     }
     runQuery('DELETE FROM tasks WHERE id = ?', [taskId]);
+    // Mirror the deletion so a cold-start hydration does not resurrect the row.
+    void deleteSupabaseTask(taskId);
     res.json({ success: true, message: 'Task deleted' });
   });
 
@@ -3955,7 +4006,7 @@ export async function createApp() {
          FROM tasks t
          LEFT JOIN leads l ON t.lead_id = l.id
          LEFT JOIN users u ON t.assigned_to = u.id
-         WHERE t.status = 'pending' AND t.due_date <= date('now', '+1 day')${standupTaskAccess.clause}
+         WHERE t.status != 'completed' AND t.due_date <= date('now', '+1 day')${standupTaskAccess.clause}
          ORDER BY t.priority = 'high' DESC, t.due_date ASC
          LIMIT 8`,
         standupTaskAccess.params
@@ -3986,7 +4037,7 @@ export async function createApp() {
       );
       const openTasksRow = queryOne<any>(
         `SELECT COUNT(*) as count FROM tasks t LEFT JOIN leads l ON t.lead_id = l.id
-         WHERE t.status = 'pending'${standupTaskAccess.clause}`,
+         WHERE t.status != 'completed'${standupTaskAccess.clause}`,
         standupTaskAccess.params
       );
 
@@ -4091,6 +4142,7 @@ export async function createApp() {
             lead.assigned_to || user.id,
           ]
         );
+        void mirrorUnsyncedTasksToSupabase();
       }
 
       const updatedLead = queryOne('SELECT * FROM leads WHERE id = ?', [Number(lead_id)]);
@@ -4269,6 +4321,8 @@ export async function createApp() {
           priority: item.priority,
         });
       }
+
+      void mirrorUnsyncedTasksToSupabase();
 
       // Update lead updated_at
       runQuery(`UPDATE leads SET updated_at = datetime('now') WHERE id = ?`, [leadId]);
@@ -5325,7 +5379,7 @@ export async function createApp() {
         taskParams
       )?.count || 0;
       const pendingTasks = queryOne<{ count: number }>(
-        `SELECT COUNT(*) as count FROM tasks${taskScope}${taskScope ? ' AND' : ' WHERE'} status = 'pending'`,
+        `SELECT COUNT(*) as count FROM tasks${taskScope}${taskScope ? ' AND' : ' WHERE'} status != 'completed'`,
         taskParams
       )?.count || 0;
 
@@ -6204,7 +6258,15 @@ export async function createApp() {
   /** Wraps a scheduling action so its error status/message reaches the client. */
   function handleScheduling(res: Response, fn: () => object): void {
     try {
-      res.json({ success: true, ...fn() });
+      const result = fn();
+      res.json({ success: true, ...result });
+      // Write-through: mirror whatever meeting the action produced back to
+      // Supabase so it survives a serverless cold start. Best-effort — the local
+      // cache is already updated and the next hydration reconciles.
+      const meetingId = Number((result as { meeting?: { id?: unknown } }).meeting?.id);
+      if (Number.isInteger(meetingId) && meetingId > 0) {
+        void mirrorMeetingToSupabase(meetingId);
+      }
     } catch (err: any) {
       const status = err instanceof SchedulingError ? err.status : 500;
       if (status === 500) console.error('Scheduling API error:', err);
@@ -6234,9 +6296,17 @@ export async function createApp() {
    * Employees always receive only their own assignments; admins may filter to a
    * single employee with ?employeeId=.
    */
-  app.get('/api/scheduling/meetings', authenticateToken, (req: Request, res: Response) => {
+  app.get('/api/scheduling/meetings', authenticateToken, async (req: Request, res: Response) => {
     const user = req.user!;
     const { from, to, employeeId, leadId, status } = req.query;
+
+    // Throttled hydration (no-op when warm) so a recycled instance serves
+    // current meetings rather than an empty cold-start cache.
+    try {
+      await syncSupabaseWorkToSqlite();
+    } catch (error) {
+      console.error('Failed to hydrate meetings before read:', error);
+    }
 
     handleScheduling(res, () => ({
       meetings: get_my_meetings(user, {

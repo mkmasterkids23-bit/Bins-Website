@@ -319,7 +319,7 @@ export function calculateDealRiskHeuristics(lead: any, activities: any[], tasks:
     score -= 10;
   }
 
-  const pendingTasks = tasks.filter((t) => t.status === 'pending');
+  const pendingTasks = tasks.filter((t) => t.status !== 'completed');
   const overdueTasks = pendingTasks.filter((t) => new Date(t.due_date).getTime() < now);
   if (overdueTasks.length > 0) {
     reasons.push(`${overdueTasks.length} overdue task(s) on this record`);

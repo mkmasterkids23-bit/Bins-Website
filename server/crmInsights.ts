@@ -111,7 +111,7 @@ export function get_crm_overview(actor: SchedulingActor): CrmOverview {
     : { clause: ' AND t.assigned_to = ?', params: [actor.id] };
 
   const openTasks = queryOne<any>(
-    `SELECT COUNT(*) AS c FROM tasks t WHERE t.status = 'pending' ${taskScope.clause}`,
+    `SELECT COUNT(*) AS c FROM tasks t WHERE t.status != 'completed' ${taskScope.clause}`,
     taskScope.params
   );
 
@@ -175,6 +175,99 @@ export function get_region_breakdown(actor: SchedulingActor): Array<{
   );
 }
 
+/** Task visibility fragment for the tasks table. Mirrors the tasks API rule:
+ *  an employee's allowed tasks = tasks assigned to them + tasks on leads they
+ *  own or co-own. Admins see everything. */
+export function taskAccessScope(
+  actor: SchedulingActor,
+  taskAlias = 't'
+): { clause: string; params: any[] } {
+  if (isAdmin(actor)) return { clause: '', params: [] };
+  return {
+    clause:
+      ` AND (${taskAlias}.assigned_to = ?` +
+      ` OR EXISTS (SELECT 1 FROM leads l WHERE l.id = ${taskAlias}.lead_id AND l.assigned_to = ?)` +
+      ` OR EXISTS (SELECT 1 FROM lead_co_assignments c WHERE c.lead_id = ${taskAlias}.lead_id AND c.user_id = ?))`,
+    params: [actor.id, actor.id, actor.id],
+  };
+}
+
+export interface MyTaskRow {
+  id: number;
+  title: string;
+  due_date: string;
+  status: string;
+  priority: string;
+  lead_id: number | null;
+  lead_name: string | null;
+  lead_company: string | null;
+  assigned_to_name: string | null;
+}
+
+/** Tasks the actor may see, newest-due first. Same permission rule as /api/tasks. */
+export function list_my_tasks(
+  actor: SchedulingActor,
+  options: { status?: string; due?: 'today' | 'overdue' | 'upcoming'; limit?: number } = {}
+): MyTaskRow[] {
+  requireActor(actor);
+  const scope = taskAccessScope(actor);
+  const where: string[] = ['t.status != ?'];
+  const params: any[] = ['completed'];
+  if (scope.clause) {
+    where.push(scope.clause.trim().replace(/^AND\s+/i, ''));
+    params.push(...scope.params);
+  }
+  if (options.status && ['pending', 'in_progress'].includes(options.status)) {
+    where.push('t.status = ?');
+    params.push(options.status);
+  }
+  if (options.due === 'today') {
+    where.push("t.due_date = date('now','localtime')");
+  } else if (options.due === 'overdue') {
+    where.push("t.due_date < date('now','localtime')");
+  } else if (options.due === 'upcoming') {
+    where.push("t.due_date BETWEEN date('now','localtime') AND date('now','localtime','+7 days')");
+  }
+  params.push(Math.min(options.limit ?? 20, 100));
+  return queryAll(
+    `SELECT t.id, t.title, t.due_date, t.status, t.priority, t.lead_id,
+            l.name AS lead_name, l.company AS lead_company, u.name AS assigned_to_name
+     FROM tasks t
+     LEFT JOIN leads l ON l.id = t.lead_id
+     LEFT JOIN users u ON u.id = t.assigned_to
+     WHERE ${where.join(' AND ')}
+     ORDER BY t.due_date ASC, t.id DESC
+     LIMIT ?`,
+    params
+  );
+}
+
+/** Counts of the actor's open tasks, for "how many tasks do I have" answers. */
+export function my_tasks_summary(actor: SchedulingActor): {
+  open: number;
+  due_today: number;
+  overdue: number;
+  in_progress: number;
+} {
+  requireActor(actor);
+  const scope = taskAccessScope(actor);
+  const row = queryOne<any>(
+    `SELECT
+       COUNT(*) AS open,
+       COALESCE(SUM(CASE WHEN t.due_date = date('now','localtime') THEN 1 ELSE 0 END), 0) AS due_today,
+       COALESCE(SUM(CASE WHEN t.due_date < date('now','localtime') THEN 1 ELSE 0 END), 0) AS overdue,
+       COALESCE(SUM(CASE WHEN t.status = 'in_progress' THEN 1 ELSE 0 END), 0) AS in_progress
+     FROM tasks t
+     WHERE t.status != 'completed' ${scope.clause}`,
+    scope.params
+  );
+  return {
+    open: num(row?.open),
+    due_today: num(row?.due_today),
+    overdue: num(row?.overdue),
+    in_progress: num(row?.in_progress),
+  };
+}
 /** Per-employee performance. Admin only - it would otherwise leak other books. */
 export function get_employee_performance(actor: SchedulingActor): Array<{
   id: number;

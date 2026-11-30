@@ -27,6 +27,7 @@ interface TaskCounts {
   pending: number;
   completed: number;
   overdue: number;
+  in_progress: number;
 }
 
 export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
@@ -35,13 +36,15 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
   // Live staff directory for the admin employee filter + assign-to dropdown.
   const { staff: employees } = useStaffDirectory();
   const [tasks, setTasks] = useState<Task[]>([]);
-  const [counts, setCounts] = useState<TaskCounts>({ pending: 0, completed: 0, overdue: 0 });
+  const [counts, setCounts] = useState<TaskCounts>({ pending: 0, completed: 0, overdue: 0, in_progress: 0 });
   const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState<'pending' | 'completed' | 'all'>('pending');
+  const [statusFilter, setStatusFilter] = useState<'pending' | 'in_progress' | 'completed' | 'all'>('pending');
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
   // Admin-only filters: by employee and by due date. Employees are scoped by
   // the backend regardless, so these never widen visibility.
-  const [employeeFilter, setEmployeeFilter] = useState<string>('all');
+  // Admins land on their own tasks by default ("mine"); employees are scoped
+  // by the backend regardless, so the filter only ever narrows visibility.
+  const [employeeFilter, setEmployeeFilter] = useState<string>(isAdmin ? 'mine' : 'all');
   const [dueFilter, setDueFilter] = useState<string>('all');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
 
@@ -62,7 +65,10 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
       // drop data the user is allowed to see, and counts always reflect the
       // full allowed set (not just the filtered page).
       const params = new URLSearchParams();
-      if (statusFilter !== 'all') params.set('status', statusFilter);
+      // 'pending' is the "open work" tab: it must match the server's open-task
+      // count, which now includes in-progress items. The API maps 'active'.
+      if (statusFilter !== 'all')
+        params.set('status', statusFilter === 'pending' ? 'active' : statusFilter);
       if (priorityFilter !== 'all') params.set('priority', priorityFilter);
       if (employeeFilter !== 'all') params.set('assigned_to', employeeFilter);
       if (dueFilter !== 'all') params.set('due', dueFilter);
@@ -100,6 +106,31 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
       }),
     [authFetch, statusFilter, priorityFilter, employeeFilter, dueFilter]
   );
+
+  const updateTaskStatus = async (taskId: number, newStatus: string) => {
+    const previous = tasks;
+    setTasks((prev) =>
+      prev.map((t) => (t.id === taskId ? { ...t, status: newStatus as Task['status'] } : t))
+    );
+    try {
+      const res = await authFetch(`/api/tasks/${taskId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      if (res.ok) {
+        fetchTasks();
+        broadcastDataChanged('tasks');
+      } else {
+        setTasks(previous);
+        const data = await res.json().catch(() => ({}));
+        console.error('Failed to update task:', data.error || res.status);
+      }
+    } catch (err) {
+      console.error('Failed to update task status:', err);
+      setTasks(previous);
+    }
+  };
 
   const toggleTaskStatus = async (task: Task) => {
     const newStatus = task.status === 'completed' ? 'pending' : 'completed';
@@ -187,6 +218,7 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
   const pendingCount = counts.pending;
   const completedCount = counts.completed;
   const overdueCount = counts.overdue;
+  const inProgressCount = counts.in_progress || 0;
 
   return (
     <div className="space-y-6">
@@ -212,7 +244,7 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
 
       {/* Metrics — from server-side counts over the full allowed set, so they
           stay accurate no matter which filters are active. */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-2xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Pending Tasks</span>
@@ -226,6 +258,13 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
             <AlertCircle className="h-4 w-4 text-rose-500 dark:text-rose-400" />
           </div>
           <p className="mt-2 text-2xl font-bold text-rose-600 dark:text-rose-400">{overdueCount}</p>
+        </div>
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">In Progress</span>
+            <Loader2 className="h-4 w-4 text-blue-500 dark:text-blue-400" />
+          </div>
+          <p className="mt-2 text-2xl font-bold text-blue-600 dark:text-blue-400">{inProgressCount}</p>
         </div>
         <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-2xs">
           <div className="flex items-center justify-between">
@@ -248,6 +287,16 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
             }`}
           >
             Pending ({pendingCount})
+          </button>
+          <button
+            onClick={() => setStatusFilter('in_progress')}
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+              statusFilter === 'in_progress'
+                ? 'bg-white text-indigo-700 dark:text-indigo-300 shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            In Progress ({inProgressCount})
           </button>
           <button
             onClick={() => setStatusFilter('completed')}
@@ -305,6 +354,7 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
                 onChange={(e) => setEmployeeFilter(e.target.value)}
                 className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:outline-none"
               >
+                <option value="mine">My Tasks</option>
                 <option value="all">All Employees</option>
                 {employees.map((emp) => (
                   <option key={emp.id} value={emp.id}>
@@ -315,12 +365,12 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
             </>
           )}
 
-          {(priorityFilter !== 'all' || dueFilter !== 'all' || employeeFilter !== 'all') && (
+          {(priorityFilter !== 'all' || dueFilter !== 'all' || employeeFilter !== (isAdmin ? 'mine' : 'all')) && (
             <button
               onClick={() => {
                 setPriorityFilter('all');
                 setDueFilter('all');
-                setEmployeeFilter('all');
+                setEmployeeFilter(isAdmin ? 'mine' : 'all');
               }}
               className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-colors"
               title="Clear all filters"
@@ -393,6 +443,11 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
                       >
                         {t.priority}
                       </span>
+                      {t.status === 'in_progress' && (
+                        <span className="inline-flex items-center rounded bg-blue-50 dark:bg-blue-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 dark:text-blue-300">
+                          In Progress
+                        </span>
+                      )}
                       {t.assigned_to_name && (
                         <span className="inline-flex items-center rounded bg-indigo-50 dark:bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300">
                           {t.assigned_to_name}
@@ -415,6 +470,15 @@ export const TasksPage: React.FC<TasksPageProps> = ({ onNavigate }) => {
                 </div>
 
                 <div className="flex items-center gap-2">
+                  {t.status === 'pending' && (
+                    <button
+                      onClick={() => updateTaskStatus(t.id, 'in_progress')}
+                      className="rounded-lg bg-blue-50 dark:bg-blue-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-500/20 transition-colors"
+                      title="Move to In Progress"
+                    >
+                      Start
+                    </button>
+                  )}
                   <button
                     onClick={() => deleteTask(t.id)}
                     className="rounded-lg p-1.5 text-slate-300 hover:bg-rose-50 dark:hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400 transition-colors"

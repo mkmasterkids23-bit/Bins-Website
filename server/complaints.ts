@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'crypto';
+﻿import { createHash, randomBytes } from 'crypto';
 import {
   queryAll,
   queryOne,
@@ -7,11 +7,12 @@ import {
 import type { UserPayload } from './auth.js';
 import {
   getPool,
+  supabaseLeadUuid,
   supabasePersistenceEnabled,
   withSupabaseTransaction,
 } from './supabaseStaffSync.js';
 
-const leadUuid = (id: number) => `c0000000-0000-4000-8000-${id.toString(16).padStart(12, '0')}`;
+const leadUuid = supabaseLeadUuid;
 const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
 const isUuid = (id: string) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
@@ -32,7 +33,7 @@ export interface ComplaintAttachment {
   data: string;
 }
 
-/** Hard cap per attachment: 5 MB of raw file (≈6.7 MB base64-encoded). */
+/** Hard cap per attachment: 5 MB of raw file (â‰ˆ6.7 MB base64-encoded). */
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 /** At most this many attachments may ride one message. */
 export const MAX_ATTACHMENTS_PER_MESSAGE = 4;
@@ -56,7 +57,7 @@ const DATA_URL_RE = /^data:([a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+);base64,([A-Z
 /**
  * Validates the `attachments` array from a request body. Returns a clean
  * list (possibly empty) for storage, or null when the payload is malformed
- * or exceeds the limits — callers map null to a 400 response.
+ * or exceeds the limits â€” callers map null to a 400 response.
  */
 export function sanitizeAttachments(input: unknown): ComplaintAttachment[] | null {
   if (input === undefined || input === null) return [];
@@ -71,7 +72,7 @@ export function sanitizeAttachments(input: unknown): ComplaintAttachment[] | nul
     if (!name || name.length > 255 || !ATTACHMENT_MIME_ALLOWLIST.has(type)) return null;
     const match = DATA_URL_RE.exec(data);
     // The declared MIME must match the data URL's; the payload must be valid
-    // base64 of a permitted size. `size` from the client is advisory only —
+    // base64 of a permitted size. `size` from the client is advisory only â€”
     // recompute from the actual payload so it can't lie about the cap.
     if (!match || match[1].toLowerCase() !== type) return null;
     // ~3/4 of base64 length recovers the raw byte count.
@@ -480,7 +481,7 @@ export async function rotateComplaintLink(user: UserPayload, id: string) {
 /**
  * Resolves the CRM context needed to send a complaint chat invitation email:
  * the client's email address as stored on their lead record, plus their name
- * and company for personalization. Access rules mirror rotateComplaintLink —
+ * and company for personalization. Access rules mirror rotateComplaintLink â€”
  * admins may invite on any complaint, staff only on clients they own/co-own.
  *
  * Returns null when the complaint is missing or the actor has no access.
@@ -907,7 +908,7 @@ export async function sendPublicComplaintMessage(
 //   - complaint_events:   lifecycle transitions (opened / reassigned /
 //                         closed / reopened) with timestamps.
 // The helpers below merge both into ONE chronological timeline so the admin
-// can replay a complete history — not just the latest state.
+// can replay a complete history â€” not just the latest state.
 
 export type ComplaintEventType = 'opened' | 'reassigned' | 'closed' | 'reopened';
 
@@ -977,7 +978,7 @@ export interface ComplaintTotalsFilters {
 /**
  * Same-instant tie-break: an "opened" event precedes the first message; any
  * other status event follows a message written in the same second (a client
- * reply that reopens a complaint should read message → reopened).
+ * reply that reopens a complaint should read message â†’ reopened).
  */
 const historyRank = (entry: ComplaintHistoryEntry) =>
   entry.kind === 'event' ? (entry.event_type === 'opened' ? 0 : 2) : 1;
@@ -1071,7 +1072,7 @@ export async function getComplaintHistory(user: UserPayload, id: string) {
       [id, staff.role === 'admin', staff.id, staff.auth_user_id]
     );
     if (!permitted.rowCount) return null;
-    // Reading the thread marks unread client messages as seen — the same
+    // Reading the thread marks unread client messages as seen â€” the same
     // contract GET /api/complaints/:id/messages has always had.
     await getPool().query(
       `UPDATE public.complaint_messages SET read_by_staff = true
