@@ -47,7 +47,7 @@ async function main() {
   await prisma.siteSettings.upsert({
     where: { id: "singleton" },
     update: {
-      siteName: "BinS AI",
+      siteName: "Bins",
       siteTagline: "by BinS Hub",
       logoUrl: "/images/bins-logo_ai.png",
       heroTitle: "Building the Future of Intelligent Automation",
@@ -62,7 +62,7 @@ async function main() {
     },
     create: {
       id: "singleton",
-      siteName: "BinS AI",
+      siteName: "Bins",
       siteTagline: "by BinS Hub",
       logoUrl: "/images/bins-logo_ai.png",
       heroTitle: "Building the Future of Intelligent Automation",
