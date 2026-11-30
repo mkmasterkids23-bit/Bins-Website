@@ -11,6 +11,9 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: true,
   },
   reactStrictMode: false,
+  // https://vercel.com/docs/nextjs
+  // https://vercel.com/docs/concepts/functions/edge-functions
+  // vercelAnalytics: process.env.VERCEL_ENABLE_ANALYTICS === '1',
 };
 
 export default nextConfig;
