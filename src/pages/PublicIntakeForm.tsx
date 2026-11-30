@@ -130,6 +130,26 @@ export const PublicIntakeForm: React.FC<PublicIntakeFormProps> = ({
     }
   };
 
+  // Strip a trailing " N" (space + number) from field labels, e.g. "Name 0" → "Name".
+  // Only used for display — the raw label is still used for field matching/submission.
+  const cleanLabel = (label: string) => label.replace(/\s+\d+$/, '').trim();
+
+  // Sanitize free-text input based on field semantics:
+  //  - Name fields → letters and spaces only
+  //  - Phone/tel fields → digits only
+  //  - Number fields → digits only
+  const sanitizeInput = (field: { type: string; label: string }, value: string): string => {
+    const isNameField =
+      /name/.test(field.label.toLowerCase()) &&
+      !/(company|organization|business)/.test(field.label.toLowerCase());
+    if (isNameField) return value.replace(/[^a-zA-Z\s]/g, '');
+    if (field.type === 'tel' || /phone|contact number|mobile/.test(field.label.toLowerCase())) {
+      return value.replace(/\D/g, '');
+    }
+    if (field.type === 'number') return value.replace(/\D/g, '');
+    return value;
+  };
+
   const validate = () => {
     const errs: Record<string, string> = {};
     customFields.forEach((field) => {
@@ -573,7 +593,7 @@ export const PublicIntakeForm: React.FC<PublicIntakeFormProps> = ({
                         return (
                           <div key={field.id} className={field.type === 'textarea' ? 'sm:col-span-2' : ''}>
                             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1" htmlFor={`intake-custom-${field.id}`}>
-                              {field.label} {field.required && <span className="text-rose-500 dark:text-rose-400">*</span>}
+                              {cleanLabel(field.label)} {field.required && <span className="text-rose-500 dark:text-rose-400">*</span>}
                             </label>
                             {field.type === 'textarea' ? (
                               <textarea
@@ -612,11 +632,7 @@ export const PublicIntakeForm: React.FC<PublicIntakeFormProps> = ({
                                 id={`intake-custom-${field.id}`}
                                 value={val}
                                 onChange={(e) => {
-                                  const next = field.type === 'number'
-                                    ? e.target.value.replace(/\D/g, '')
-                                    : field.type === 'tel'
-                                      ? `${e.target.value.trimStart().startsWith('+') ? '+' : ''}${e.target.value.replace(/[^\d().\s-]/g, '')}`
-                                      : e.target.value;
+                                  const next = sanitizeInput(field, e.target.value);
                                   setCustomValues({ ...customValues, [field.id]: next });
                                   // Clear stale warning while typing; re-check on blur.
                                   if (emailDupWarning) setEmailDupWarning(null);
