@@ -362,7 +362,7 @@ function Navbar({ siteSettings, menuItems }: { siteSettings: SiteSettings | null
             <ThemeToggle />
             <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} className="ml-2">
               <Button asChild variant="outline" className="border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[#a0c000] hover:border-[#a0c000]/25 font-semibold text-sm px-5">
-                <a href="https://leadtrack-crm.vercel.app/" target="_blank" rel="noopener noreferrer">Client Form</a>
+                <a href="https://bins-crm.vercel.app/" target="_blank" rel="noopener noreferrer">Client Form</a>
               </Button>
             </motion.div>
             <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} className="ml-2">
