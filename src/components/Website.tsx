@@ -317,7 +317,7 @@ function Navbar({ siteSettings, menuItems }: { siteSettings: SiteSettings | null
   return (
     <motion.nav className="fixed top-0 left-0 right-0 z-50 backdrop-blur-2xl theme-nav" style={{ backgroundColor: navBg, borderBottom: `1px solid`, borderBottomColor: navBorder }}>
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 xl:px-8">
-        <div className="flex items-center justify-between h-16 sm:h-[72px]">
+        <div className="flex items-center h-16 sm:h-[72px]">
           <motion.a href="#hero" onClick={(e) => handleNav(e, "#hero")} className="flex items-center gap-3 group whitespace-nowrap shrink-0" style={{ scale: logoScale }} whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
             <div className="relative">
               <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-white flex items-center justify-center overflow-hidden shadow-lg shadow-black/20 ring-1 ring-white/10">
@@ -330,49 +330,52 @@ function Navbar({ siteSettings, menuItems }: { siteSettings: SiteSettings | null
             </div>
           </motion.a>
 
-          <div className="hidden lg:flex items-center gap-1">
-            {links.map((l) => (
-              l.children && l.children.length > 0 ? (
-                <div key={l.label} className="relative group">
-                  <span className="relative px-2 2xl:px-2.5 py-2 text-[13px] 2xl:text-sm font-medium whitespace-nowrap shrink-0 text-[var(--text-muted)] hover:text-[#c0e000] transition-colors inline-flex items-center gap-1 cursor-pointer" style={{ paddingTop: "0.5rem", paddingBottom: "0.5rem" }}>
-                    {l.label}
-                    <svg className="w-3 h-3 opacity-50 transition-transform group-hover:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
-                  </span>
-                  <div className="absolute top-full left-0 mt-1 min-w-[200px] theme-dropdown bg-[var(--surface-2)] border border-[#a0c000]/15 rounded-xl shadow-2xl shadow-black/20 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 py-2 z-50">
-                    {l.children.map((sub) => (
-                      <a key={sub.label} href={sub.href} onClick={(e) => handleNav(e, sub.href, sub.external)} target={sub.external ? "_blank" : undefined} rel={sub.external ? "noopener noreferrer" : undefined} className="block px-4 py-2 text-sm text-[var(--text-muted)] hover:text-[#c0e000] hover:bg-black/5 transition-colors whitespace-nowrap shrink-0">
-                        {sub.label}
-                      </a>
-                    ))}
+          <div className="hidden lg:flex items-center flex-1 ml-8">
+            <div className="flex items-center gap-1">
+              {links.map((l) => (
+                l.children && l.children.length > 0 ? (
+                  <div key={l.label} className="relative group">
+                    <span className="relative px-2 2xl:px-2.5 py-2 text-[13px] 2xl:text-sm font-medium whitespace-nowrap shrink-0 text-[var(--text-muted)] hover:text-[#c0e000] transition-colors inline-flex items-center gap-1 cursor-pointer" style={{ paddingTop: "0.5rem", paddingBottom: "0.5rem" }}>
+                      {l.label}
+                      <svg className="w-3 h-3 opacity-50 transition-transform group-hover:rotate-180" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+                    </span>
+                    <div className="absolute top-full left-0 mt-1 min-w-[200px] theme-dropdown bg-[var(--surface-2)] border border-[#a0c000]/15 rounded-xl shadow-2xl shadow-black/20 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 py-2 z-50">
+                      {l.children.map((sub) => (
+                        <a key={sub.label} href={sub.href} onClick={(e) => handleNav(e, sub.href, sub.external)} target={sub.external ? "_blank" : undefined} rel={sub.external ? "noopener noreferrer" : undefined} className="block px-4 py-2 text-sm text-[var(--text-muted)] hover:text-[#c0e000] hover:bg-black/5 transition-colors whitespace-nowrap shrink-0">
+                          {sub.label}
+                        </a>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <motion.a key={l.href} href={l.href} onClick={(e) => handleNav(e, l.href, l.external)} target={l.external ? "_blank" : undefined} rel={l.external ? "noopener noreferrer" : undefined} className="relative px-2 2xl:px-2.5 py-2 text-[13px] 2xl:text-sm font-medium whitespace-nowrap shrink-0 text-[var(--text-muted)] hover:text-[#c0e000] transition-colors group inline-flex items-center gap-1" whileHover={{ y: -1 }}>
-                  {l.label}
-                  {l.external && <ExternalLink className="w-3 h-3 opacity-50" />}
-                  <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-0 h-[2px] bg-gradient-to-r from-[#a0c000] to-[#c0e000] group-hover:w-3/4 transition-all duration-300 rounded-full" />
-                </motion.a>
-              )
-            ))}
-            <motion.a href="/admin" whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} className="whitespace-nowrap shrink-0 px-2 py-2 text-[13px] text-[var(--text-muted)] hover:text-[#a0c000] border border-[var(--border-subtle)] hover:border-[#a0c000]/25 rounded-lg transition-colors inline-flex items-center gap-1.5">
-              <Settings className="w-3 h-3" /> Admin
-            </motion.a>
-            {/* ── Divider ── */}
-            <div className="h-5 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
-            <ThemeToggle />
-            <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} className="ml-2">
-              <Button asChild variant="outline" className="border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[#a0c000] hover:border-[#a0c000]/25 font-semibold text-sm px-5">
-                <a href="https://bins-crm.vercel.app/" target="_blank" rel="noopener noreferrer">Client Form</a>
-              </Button>
-            </motion.div>
-            <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} className="ml-2">
-              <Button asChild className="bg-gradient-to-r from-[#a0c000] to-[#7a9a00] hover:from-[#c0e000] hover:to-[#a0c000] text-[#04080f] font-bold text-sm px-6 shadow-lg shadow-[#a0c000]/25 hover:shadow-[#a0c000]/40 transition-shadow">
-                <a href="#contact" onClick={(e) => handleNav(e, "#contact")}>Start a Project <ArrowRight className="ml-2 w-3.5 h-3.5" /></a>
-              </Button>
-            </motion.div>
+                ) : (
+                  <motion.a key={l.href} href={l.href} onClick={(e) => handleNav(e, l.href, l.external)} target={l.external ? "_blank" : undefined} rel={l.external ? "noopener noreferrer" : undefined} className="relative px-2 2xl:px-2.5 py-2 text-[13px] 2xl:text-sm font-medium whitespace-nowrap shrink-0 text-[var(--text-muted)] hover:text-[#c0e000] transition-colors group inline-flex items-center gap-1" whileHover={{ y: -1 }}>
+                    {l.label}
+                    {l.external && <ExternalLink className="w-3 h-3 opacity-50" />}
+                    <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-0 h-[2px] bg-gradient-to-r from-[#a0c000] to-[#c0e000] group-hover:w-3/4 transition-all duration-300 rounded-full" />
+                  </motion.a>
+                )
+              ))}
+            </div>
+            <div className="ml-auto flex items-center gap-1">
+              <motion.a href="/admin" whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} className="whitespace-nowrap shrink-0 px-2 py-2 text-[13px] text-[var(--text-muted)] hover:text-[#a0c000] border border-[var(--border-subtle)] hover:border-[#a0c000]/25 rounded-lg transition-colors inline-flex items-center gap-1.5">
+                <Settings className="w-3 h-3" /> Admin
+              </motion.a>
+              <div className="h-5 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
+              <ThemeToggle />
+              <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} className="ml-2">
+                <Button asChild variant="outline" className="border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[#a0c000] hover:border-[#a0c000]/25 font-semibold text-sm px-5">
+                  <a href="https://bins-crm.vercel.app/" target="_blank" rel="noopener noreferrer">Client Form</a>
+                </Button>
+              </motion.div>
+              <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} className="ml-2">
+                <Button asChild className="bg-gradient-to-r from-[#a0c000] to-[#7a9a00] hover:from-[#c0e000] hover:to-[#a0c000] text-[#04080f] font-bold text-sm px-6 shadow-lg shadow-[#a0c000]/25 hover:shadow-[#a0c000]/40 transition-shadow">
+                  <a href="#contact" onClick={(e) => handleNav(e, "#contact")}>Start a Project <ArrowRight className="ml-2 w-3.5 h-3.5" /></a>
+                </Button>
+              </motion.div>
+            </div>
           </div>
 
-          <div className="flex items-center gap-3 lg:hidden">
+          <div className="ml-auto flex items-center gap-3 lg:hidden">
             <ThemeToggle />
             <button type="button" aria-label="Toggle menu" aria-expanded={mobileOpen} className="text-[var(--text-primary)] p-2 -mr-2 active:scale-95 transition-transform cursor-pointer" onClick={() => setMobileOpen(!mobileOpen)}>
               <AnimatePresence mode="wait">{mobileOpen ? <X key="x" size={22} /> : <Menu key="m" size={22} />}</AnimatePresence>
