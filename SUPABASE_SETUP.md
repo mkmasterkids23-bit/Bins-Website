@@ -6,8 +6,10 @@ strings or put database passwords in source files.
 1. For local Prisma commands, set `DATABASE_URL` in `.env` to Supabase's
    Session Pooler connection string (port 5432).
 2. For Vercel, use Supabase's Transaction Pooler connection string (port 6543)
-   as the Production `DATABASE_URL`. Append `pgbouncer=true&connection_limit=1`
-   to its query string, and URL-encode reserved characters in the password.
+   as the Production `DATABASE_URL`. If it has no query string, append
+   `?pgbouncer=true&connection_limit=5`; if it already has a query string,
+   append `&pgbouncer=true&connection_limit=5`. URL-encode reserved characters
+   in the password.
 3. Generate the Prisma client and create/update the Supabase tables:
 
    ```sh
