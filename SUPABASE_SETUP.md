@@ -3,10 +3,12 @@
 The application uses Prisma with Supabase PostgreSQL. Do not commit connection
 strings or put database passwords in source files.
 
-1. Set `DATABASE_URL` to Supabase's Session Pooler connection string in
-   Vercel's project environment variables and in your local `.env`.
-   URL-encode reserved characters in the database password.
-2. Generate the Prisma client and create/update the Supabase tables:
+1. For local Prisma commands, set `DATABASE_URL` in `.env` to Supabase's
+   Session Pooler connection string (port 5432).
+2. For Vercel, use Supabase's Transaction Pooler connection string (port 6543)
+   as the Production `DATABASE_URL`. Append `pgbouncer=true&connection_limit=1`
+   to its query string, and URL-encode reserved characters in the password.
+3. Generate the Prisma client and create/update the Supabase tables:
 
    ```sh
    npm run db:generate
@@ -15,4 +17,3 @@ strings or put database passwords in source files.
 
 The existing local SQLite content is not imported. Do not run any SQLite
 import script unless you later decide to migrate that content.
-Set `DATABASE_URL` in Vercel before deploying the PostgreSQL-backed app.
