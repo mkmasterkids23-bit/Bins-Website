@@ -4,12 +4,6 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
-  outputFileTracingIncludes: {
-    "/*": [
-      "./prisma/db/custom.db",
-      "./prisma/sqlite-client/libquery_engine-rhel-openssl-3.0.x.so.node",
-    ],
-  },
   typescript: {
     ignoreBuildErrors: true,
   },
