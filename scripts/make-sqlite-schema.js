@@ -1,6 +1,6 @@
 // One-time helper: builds prisma/schema.sqlite.prisma from prisma/schema.prisma
-// so we can read the old SQLite database with a second Prisma client while the
-// main client points at InsForge Postgres.
+// so the SQLite import script can read the old database while the main client
+// points at PostgreSQL.
 const fs = require("fs");
 const path = require("path");
 
