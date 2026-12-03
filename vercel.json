@@ -1,0 +1,5 @@
+{
+  "env": {
+    "ADMIN_PASSWORD": "AdminPass123"
+  }
+}
