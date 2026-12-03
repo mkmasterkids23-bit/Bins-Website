@@ -1,13 +1,5 @@
 {
   "env": {
     "ADMIN_PASSWORD": "AdminPass123"
-  },
-  "headers": [
-    {
-      "source": "/api/auth/login",
-      "headers": [
-        { "key": "x-vercel-protection", "value": "disable" }
-      ]
-    }
-  ]
+  }
 }
